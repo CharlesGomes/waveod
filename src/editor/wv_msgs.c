@@ -82,9 +82,10 @@
  *                                                                     programmed, compared, put back if it changed
  *   0x1F000020 controls {u32 buttons held (BTN_x), i32 turn[4] (detents for MENU, K1, K2, K3), i32 touch
  *                        (-1 the panel's, 0 up, 1 down), i32 x, i32 y, u16 pot[3] (MASTER, EXP1, EXP2: 0..4095,
- *                        0xFFFF the pedal's), u16 0}         -> {i32 0}; laid over the physical controls
- *                                                                     (input/remote.h) until the next one or 2 s
- *                                                                     without any
+ *                        0xFFFF the pedal's), u16 0}         -> {i32 0, u16 pot[3] as the pedal reads them
+ *                                                                     (0..4095, before the computer's), u16 0}; laid
+ *                                                                     over the physical controls (input/remote.h)
+ *                                                                     until the next one or 2 s without any
  *   0x1F000021 screen  {u32 first row, u32 rows}                 -> {u32 first row, u32 rows, the pixels row by
  *                                                                     row, u32 0x00RRGGBB each}; at most 4 rows a
  *                                                                     message (the picture last shown)
@@ -105,6 +106,7 @@
 #include "fw/wv_library.h"
 #include "fw/wv_preset.h"
 #include "fw/wv_store.h"
+#include "input/input.h"
 #include "input/remote.h"
 #include "model/drum_user.h"
 #include "platform/audio.h"
@@ -626,7 +628,10 @@ static void controls(const struct msg *m)
     remote_set(msg_word(m, 2), turn, (int32_t)msg_word(m, 7), (int32_t)msg_word(m, 8), (int32_t)msg_word(m, 9),
                pot);
     w32(0, 0);
-    reply(m->cmd, out, 4);
+    for (int i = 0; i < POT_COUNT; i++)
+        w16(4 + 2 * i, (uint16_t)input_pot_raw(i, 1));
+    w16(4 + 2 * POT_COUNT, 0);
+    reply(m->cmd, out, 12);
 }
 
 #define SCREEN_ROWS 4                       /* 4 x 480 x 4 = 7680 bytes <= WV_CHUNK */

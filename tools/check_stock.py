@@ -800,6 +800,9 @@ def compare(ref, y):
         bad[0], bad[0] // FRAMES, len(bad), 20 * math.log10(max(err / lvl, 1e-30)))
 
 
+# the Wahs and the Volume glide faster than the original's in the firmware (wah/wah.h, vol_volume.c); built here
+# with the original's step, the rest of their code is checked bit for bit
+STOCK_GLIDE = 'WVFX_STOCK_GLIDE=1'
 DATA_BLOCKS = {'clone'}                             # blocks that play an item's data (--data): run once per file
 
 
@@ -828,10 +831,11 @@ def main():
         entry = by_id[eid]
         path = os.path.join(ROOT, 'src', 'blocks', src)
         elf = os.path.join(OUT, name + '.elf')
-        run([sys.executable, os.path.join(HERE, 'wvfx.py'), 'build', path, '-o', elf])
+        run([sys.executable, os.path.join(HERE, 'wvfx.py'), 'build', path, '-o', elf, '-D', STOCK_GLIDE])
         exe = os.path.join(OUT, name + '_host.exe')
         wvbuild.host_compile(exe, [os.path.join(HERE, 'circuits', 'wvfx_host.c')],
-                             ['-I', os.path.join(ROOT, 'src'), '-DWVFX_SRC="%s"' % path.replace('\\', '/'),
+                             ['-I', os.path.join(ROOT, 'src'), '-D' + STOCK_GLIDE,
+                              '-DWVFX_SRC="%s"' % path.replace('\\', '/'),
                               '-DWVFX_DESC=%s' % desc])
         defaults = [p['default'] for p in sorted(entry.params, key=lambda p: p['idx'])]
         ports.append((name, elf, entry))

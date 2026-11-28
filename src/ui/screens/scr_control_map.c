@@ -139,12 +139,15 @@ static int on_card(int i, const struct control *l)
 }
 
 /* the table a link of the card runs from: the edited one (global), or on a preset the preset's for the groups it
-   has links in and the global one for the others */
+   has links in and the global one for the others; 0 when the link does nothing now (an ALTERNATE footswitch's
+   function it does not play, its long press and momentary links; a FREE one's second function) */
 static const struct preset_controls *runs_from(struct ui_ctx *ui, const struct control *l)
 {
+    int mode = l->key >= CK_TOE ? CM_ALL : s.mode;
+    if (!control_acts(ui->rig, l, mode, ui->ctl_global))
+        return 0;
     if (ui->ctl_global)
         return &ui->rig->global;
-    int mode = l->key >= CK_TOE ? CM_ALL : s.mode;
     return control_table(ui->rig, l->key, mode, l->when == CW_HOLD);
 }
 
@@ -170,9 +173,11 @@ static int card_links(struct ui_ctx *ui, int i, const struct control **out, uint
 /* a link in a few words; bare: without the key's own prefix (A / B / BICO: the list names the key already) */
 static void brief_as(struct ui_ctx *ui, const struct control *l, int bare, char *out, unsigned size)
 {
-    const char *pre = l->when == CW_HOLD && !CK_SWEEPS(l->key) ? T(MSG_CTLMAP_PREFIX_HOLD) : "";
+    const char *hold = l->when == CW_HOLD && !CK_SWEEPS(l->key) ? T(MSG_CTLMAP_PREFIX_HOLD) : "";
     if (!bare)
-        pre = l->key == CK_EXP1A ? "A " : l->key == CK_EXP1B ? "B " : l->key == CK_TOE ? T(MSG_CTLMAP_PREFIX_TOE) : pre;
+        hold = l->key == CK_EXP1A ? "A " : l->key == CK_EXP1B ? "B " : l->key == CK_TOE ? T(MSG_CTLMAP_PREFIX_TOE) : hold;
+    char pre[24];                           /* F2: the footswitch's second function, which it plays now */
+    lv_snprintf(pre, sizeof pre, "%s%s", l->flags & CF_ALT ? "F2 " : "", hold);
     char name[24] = "?";
     if (l->action == CA_BLOCK) {
         ui_slot_name(ui, l->slot, name, sizeof name);

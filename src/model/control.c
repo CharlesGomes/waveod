@@ -41,11 +41,70 @@ static void send_pc(const struct control *l)
     midi_send(msg, 2);
 }
 
-/* the links of a press group: press and momentary links, or the long press ones */
-static int in_group(const struct control *l, int key, int mode, int hold)
+/* ---------------------------------------------------------------- footswitch modes */
+
+int control_alternate(const struct rig *r, int key, int mode)
 {
-    if (l->key != key || !(l->modes & mode))
+    if (key < 0 || key >= CK_KEYS)
         return 0;
+    const struct preset_controls *c = r->preset.controls.keymode[key] & KM_SET(mode) ? &r->preset.controls
+                                                                                    : &r->global;
+    return (c->keymode[key] & mode) != 0;
+}
+
+int control_alt(const struct rig *r, int key, int mode)
+{
+    return key >= 0 && key < CK_KEYS && (r->alt_keys >> key & 1) && control_alternate(r, key, mode);
+}
+
+void control_alt_flip(struct rig *r, int key)
+{
+    if (key >= 0 && key < CK_KEYS)
+        r->alt_keys ^= (uint8_t)(1u << key);
+}
+
+int control_keymode(const struct preset_controls *c, int key, int mode, int global)
+{
+    if (key < 0 || key >= CK_KEYS)
+        return 0;
+    if (!global && !(c->keymode[key] & KM_SET(mode)))
+        return -1;
+    return (c->keymode[key] & mode) != 0;
+}
+
+int control_edit_alternate(const struct rig *r, const struct preset_controls *c, int key, int mode)
+{
+    int v = control_keymode(c, key, mode, c == &r->global);
+    return (v < 0 ? control_keymode(&r->global, key, mode, 1) : v) == 1;
+}
+
+void control_set_keymode(struct preset_controls *c, int key, int mode, int value)
+{
+    if (key < 0 || key >= CK_KEYS)
+        return;
+    uint8_t m = (uint8_t)(c->keymode[key] & ~(mode | KM_SET(mode)));
+    if (value >= 0)
+        m |= (uint8_t)(KM_SET(mode) | (value ? mode : 0));
+    c->keymode[key] = m;
+}
+
+/* What a key's links play as (the links that act): 0 = a FREE key's (those without CF_ALT, every kind of press),
+   1 / 2 = an ALTERNATE key's first / second function (without / with CF_ALT, press links only); -1 = none (the
+   second function of a FREE key). */
+static int layer(const struct rig *r, int key, int mode, int alt)
+{
+    if (!control_alternate(r, key, mode))
+        return alt ? -1 : 0;
+    return alt ? 2 : 1;
+}
+
+/* the links of a press group in a layer: press and momentary links, or the long press ones */
+static int in_group(const struct control *l, int key, int mode, int hold, int layer)
+{
+    if (layer < 0 || l->key != key || !(l->modes & mode) || ((l->flags & CF_ALT) != 0) != (layer == 2))
+        return 0;
+    if (layer)
+        return !hold && l->when == CW_PRESS;
     return hold ? l->when == CW_HOLD : l->when != CW_HOLD;
 }
 
@@ -56,24 +115,49 @@ static int usable(const struct rig *r, const struct control *l)
     return (l->action != CA_BLOCK && l->action != CA_PARAM) || rig_slot_used(r, l->slot);
 }
 
-const struct preset_controls *control_table(const struct rig *r, int key, int mode, int hold)
+static const struct preset_controls *table_of(const struct rig *r, int key, int mode, int hold, int lay)
 {
     const struct preset_controls *c = &r->preset.controls;
     for (int i = 0; i < c->count; i++)
-        if (in_group(&c->c[i], key, mode, hold))
+        if (in_group(&c->c[i], key, mode, hold, lay))
             return c;
     return &r->global;
 }
 
-int control_from_global(const struct rig *r, int key, int mode, int hold)
+const struct preset_controls *control_table_alt(const struct rig *r, int key, int mode, int hold, int alt)
 {
-    const struct preset_controls *c = control_table(r, key, mode, hold);
+    return table_of(r, key, mode, hold, layer(r, key, mode, alt));
+}
+
+const struct preset_controls *control_table(const struct rig *r, int key, int mode, int hold)
+{
+    return control_table_alt(r, key, mode, hold, control_alt(r, key, mode));
+}
+
+int control_from_global(const struct rig *r, int key, int mode, int hold, int alt)
+{
+    int lay = layer(r, key, mode, alt);
+    const struct preset_controls *c = table_of(r, key, mode, hold, lay);
     if (c != &r->global)
         return 0;
     for (int i = 0; i < c->count; i++)
-        if (in_group(&c->c[i], key, mode, hold))
+        if (in_group(&c->c[i], key, mode, hold, lay))
             return 1;
     return 0;
+}
+
+/* the layer the key plays now */
+static int playing(const struct rig *r, int key, int mode)
+{
+    return layer(r, key, mode, control_alt(r, key, mode));
+}
+
+int control_acts(const struct rig *r, const struct control *l, int mode, int global)
+{
+    int key = l->key;
+    int alternate = global ? control_keymode(&r->global, key, mode, 1) == 1 : control_alternate(r, key, mode);
+    int lay = !alternate ? 0 : r->alt_keys >> key & 1 ? 2 : 1;
+    return in_group(l, key, mode, l->when == CW_HOLD, lay);
 }
 
 /* the state a stateful link shows: the block's switch, the parameter (or the CC value sent last; none = off)
@@ -112,22 +196,28 @@ static void run_link(const struct control *l, control_run_fn run, void *ctx)
         run(ctx, l);
 }
 
-int control_state(const struct rig *r, int key, int mode, int hold)
+static int state_of(const struct rig *r, int key, int mode, int hold, int lay)
 {
-    const struct preset_controls *c = control_table(r, key, mode, hold);
+    const struct preset_controls *c = table_of(r, key, mode, hold, lay);
     for (int i = 0; i < c->count; i++)
-        if (in_group(&c->c[i], key, mode, hold) && stateful(&c->c[i]) && usable(r, &c->c[i]))
+        if (in_group(&c->c[i], key, mode, hold, lay) && stateful(&c->c[i]) && usable(r, &c->c[i]))
             return link_state(r, &c->c[i]);
     return -1;
 }
 
+int control_state(const struct rig *r, int key, int mode, int hold)
+{
+    return state_of(r, key, mode, hold, playing(r, key, mode));
+}
+
 int control_press(struct rig *r, int key, int mode, int hold, control_run_fn run, void *ctx)
 {
-    const struct preset_controls *c = control_table(r, key, mode, hold);
-    int state = control_state(r, key, mode, hold), n = 0;
+    int lay = playing(r, key, mode);
+    const struct preset_controls *c = table_of(r, key, mode, hold, lay);
+    int state = state_of(r, key, mode, hold, lay), n = 0;
     for (int i = 0; i < c->count; i++) {
         const struct control *l = &c->c[i];
-        if (!in_group(l, key, mode, hold) || l->when == CW_MOMENT || !usable(r, l))
+        if (!in_group(l, key, mode, hold, lay) || l->when == CW_MOMENT || !usable(r, l))
             continue;
         if (stateful(l))
             apply(r, l, !state);
@@ -140,11 +230,12 @@ int control_press(struct rig *r, int key, int mode, int hold, control_run_fn run
 
 int control_moment(struct rig *r, int key, int mode, int down, control_run_fn run, void *ctx)
 {
-    const struct preset_controls *c = control_table(r, key, mode, 0);
+    int lay = playing(r, key, mode);
+    const struct preset_controls *c = table_of(r, key, mode, 0, lay);
     int n = 0;
     for (int i = 0; i < c->count; i++) {
         const struct control *l = &c->c[i];
-        if (!in_group(l, key, mode, 0) || l->when != CW_MOMENT || !usable(r, l))
+        if (!in_group(l, key, mode, 0, lay) || l->when != CW_MOMENT || !usable(r, l))
             continue;
         if (stateful(l))
             apply(r, l, down);
@@ -157,9 +248,10 @@ int control_moment(struct rig *r, int key, int mode, int down, control_run_fn ru
 
 const struct control *control_first(const struct rig *r, int key, int mode, int hold, int action)
 {
-    const struct preset_controls *c = control_table(r, key, mode, hold);
+    int lay = playing(r, key, mode);
+    const struct preset_controls *c = table_of(r, key, mode, hold, lay);
     for (int i = 0; i < c->count; i++)
-        if (in_group(&c->c[i], key, mode, hold) && (action == CA_NONE || c->c[i].action == action) &&
+        if (in_group(&c->c[i], key, mode, hold, lay) && (action == CA_NONE || c->c[i].action == action) &&
             usable(r, &c->c[i]))
             return &c->c[i];
     return 0;
@@ -167,10 +259,11 @@ const struct control *control_first(const struct rig *r, int key, int mode, int 
 
 int control_count(const struct rig *r, int key, int mode, int hold, int action)
 {
-    const struct preset_controls *c = control_table(r, key, mode, hold);
+    int lay = playing(r, key, mode);
+    const struct preset_controls *c = table_of(r, key, mode, hold, lay);
     int n = 0;
     for (int i = 0; i < c->count; i++)
-        n += in_group(&c->c[i], key, mode, hold) && (action == CA_NONE || c->c[i].action == action) &&
+        n += in_group(&c->c[i], key, mode, hold, lay) && (action == CA_NONE || c->c[i].action == action) &&
              usable(r, &c->c[i]);
     return n;
 }
@@ -345,7 +438,7 @@ void control_set_midi(struct control *l, int program)
     l->action = CA_MIDI;
     l->slot = (int8_t)channel;
     l->arg = (uint8_t)(program ? 0 : CK_IS_MIDI(l->key) ? l->key - CK_MIDI : 80);
-    l->flags = program ? CF_PC : 0;
+    l->flags = (uint8_t)((l->flags & CF_ALT) | (program ? CF_PC : 0));
     l->off = 0.0f;
     l->on = 127.0f;
 }

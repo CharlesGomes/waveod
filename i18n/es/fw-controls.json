@@ -31,6 +31,14 @@
   "fw.ctl.row_key": "TECLA",
   "fw.ctl.row_name": "NOMBRE EN TARJETA",
   "fw.ctl.row_colour": "COLOR",
+  "fw.ctl.row_mode": "MODO",
+  "fw.ctl.mode_free": "LIBRE",
+  "fw.ctl.mode_alt": "ALTERNADO",
+  "fw.ctl.mode_global": "GLOBAL · %s",
+  "fw.ctl.fn_prefix": "FUNCIÓN %d · ",
+  "fw.ctl.fn_new": "+ NUEVO ENLACE · FUNCIÓN %d",
+  "fw.ctl.when_off": "%s · INACT.",
+  "fw.ctl.press_only_note": "ALTERNADO: SOLO ACTÚAN LOS ENLACES PULSAR",
   "fw.mod.type_off": "OFF",
   "fw.mod.type_lfo": "LFO",
   "fw.mod.type_env": "ENVOLVENTE",
@@ -69,5 +77,7 @@
   "fw.ctlmap.group_pairs": "PARES",
   "fw.ctlmap.group_pedals": "PEDALES",
   "fw.ctlmap.group_mods": "MODULADORES",
-  "fw.ctlmap.hint_list": "MENU: ABRIR · EFX: SIGUIENTE MODO · MANTÉN CTRL: TARJETAS"
+  "fw.ctlmap.hint_list": "MENU: ABRIR · EFX: SIGUIENTE MODO · MANTÉN CTRL: TARJETAS",
+  "fw.fs.alt_on": "%s: FUNCIÓN 2",
+  "fw.fs.alt_off": "%s: FUNCIÓN 1"
 }

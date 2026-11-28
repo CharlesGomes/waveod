@@ -456,13 +456,15 @@ class Pedal:
         """lay a state over the pedal's controls: uttons held (names of BUTTONS), 	urn detents for MENU, K1,
         K2, K3, 	ouch None (the panel's), False (up at the last point) or (x, y) down, pots MASTER, EXP1, EXP2
         as 0..4095 or None (the pedal's). Buttons, the touch and the pedals go back to the pedal's 2 s after the
-        last call: send the state again to keep a button held longer"""
+        last call: send the state again to keep a button held longer. Returns the pots as the pedal reads them
+        (MASTER, EXP1, EXP2, 0..4095; None before v0.2.1)"""
         mask = 0
         for b in buttons:
             mask |= 1 << BUTTONS.index(b)
         t, x, y = (-1, 0, 0) if touch is None else (0, 0, 0) if touch is False else (1, touch[0], touch[1])
         p = [0xFFFF if v is None else max(0, min(4095, int(v))) for v in pots]
-        self.request(CONTROLS, struct.pack('<I4iiiiHHHH', mask, *turn, t, x, y, *p, 0))
+        r = self.request(CONTROLS, struct.pack('<I4iiiiHHHH', mask, *turn, t, x, y, *p, 0))
+        return struct.unpack_from('<3H', r, 4) if len(r) >= 10 else None
 
     def screen(self):
         """the picture on the pedal's display: SCREEN_W x SCREEN_H pixels, 0x00RRGGBB words, as bytes"""

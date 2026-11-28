@@ -6,12 +6,23 @@
  * w = w0 + w1 p rad with alpha = sin w / (2 + 2 Q (9 + k p)), p = Position x the range (Range x 0.004 below 50,
  * 0.016 Range - 0.6 from 50: 0 .. 0.2 .. 1); out (band pass + dry x) Volume. The Rack Wah adds five fixed
  * sections after the band pass with EQ 1 (its knob's value exactly 1) and takes the dry part from the high pass,
- * out 2 (band pass + dry h) Volume. Q, Volume and Position glide 0.0001 per sample, bypassed too. Bypassed it
+ * out 2 (band pass + dry h) Volume. Q, Volume and Position glide WAH_GLIDE per sample, bypassed too. Bypassed it
  * passes the signal.
+ *
+ * The glide is waveod's: the original's 0.0001 per sample takes 227 ms over the whole range, which a rocked wah
+ * outruns (the pedal seems to lag); WAH_GLIDE takes 20 ms (a pedal's links glide about 12 ms more, model/rig.c).
+ * Everything else is the original's bit for bit: tools/check_stock.py builds with WVFX_STOCK_GLIDE, the original's
+ * step.
  */
 #pragma once
 
 #include "../amps/amp.h"
+
+#ifdef WVFX_STOCK_GLIDE
+#define WAH_GLIDE 0.0001f                   /* the original's */
+#else
+#define WAH_GLIDE (1.0f / 882.0f)           /* the whole range in 20 ms */
+#endif
 
 struct wah_model {
     struct sos highpass;
@@ -44,9 +55,9 @@ static inline void wah_process(const struct wah_model *m, struct wah *s, const s
     float range = 0.5f > k[0] * 0.01f ? k[0] * 0.004000000189989805f : st_fma(k[0], 0.01600000075995922f, -0.6f);
     float *p = io->io;
     for (int i = 0; i < io->frames; i++, p += 2) {
-        s->q = st_glide(s->q, q);
-        s->volume = st_glide(s->volume, vol);
-        s->position = st_glide(s->position, pos);
+        s->q = st_glide_by(s->q, q, WAH_GLIDE);
+        s->volume = st_glide_by(s->volume, vol, WAH_GLIDE);
+        s->position = st_glide_by(s->position, pos, WAH_GLIDE);
         if (!io->enabled)
             continue;
         float x = p[0], h = sos_run_div(&m->highpass, &s->hp, x);

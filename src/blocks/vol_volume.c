@@ -3,10 +3,20 @@
  * bit (tools/check_stock.py; docs/stock_port.md). A gain on both channels: Volume / 100, 1 while bypassed.
  *
  * The gain g (0 after the Init, which does not read the knob) moves to its target by (target - g) / frames per
- * sample, the step held to +-0.0002 (the original's compares: a step of 0.0002 or more is 0.0002, of -0.0002 or
- * less -0.0002), and multiplies both channels. Single precision.
+ * sample, the step held to +-VOL_GLIDE (the original's compares: a step of VOL_GLIDE or more is VOL_GLIDE, of
+ * -VOL_GLIDE or less -VOL_GLIDE), and multiplies both channels. Single precision.
+ *
+ * VOL_GLIDE is waveod's: the original's 0.0002 takes 113 ms from 0 to 100, which a volume pedal outruns;
+ * VOL_GLIDE takes 20 ms. Everything else is the original's bit for bit: tools/check_stock.py builds with
+ * WVFX_STOCK_GLIDE, the original's step.
  */
 #include "../sdk/wvfx.h"
+
+#ifdef WVFX_STOCK_GLIDE
+#define VOL_GLIDE 0.00019999999494757503f   /* the original's */
+#else
+#define VOL_GLIDE (1.0f / 882.0f)           /* 0 to 100 in 20 ms */
+#endif
 
 static const struct wvfx_param params[] = {
     { "Volume", 0.0f, 100.0f, 1.0f, 100.0f, 0, 0x15, 0x00, 0, 0, 0 },
@@ -32,8 +42,8 @@ static void process(void *state, const struct wvfx_io *io)
     float target = io->enabled ? io->knobs[0] * 0.009999999776482582f : 1.0f;
     float g = s->gain, step = (target - g) / (float)(uint32_t)io->frames;
     /* the original's BGE / BLE / LT after VCMP: a NaN takes the BLE and the LT (-0.0002) */
-    if (step >= 0.00019999999494757503f || !(step > -0.00019999999494757503f))
-        step = !(step >= 0.0f) ? -0.00019999999494757503f : 0.00019999999494757503f;
+    if (step >= VOL_GLIDE || !(step > -VOL_GLIDE))
+        step = !(step >= 0.0f) ? -VOL_GLIDE : VOL_GLIDE;
     float *p = io->io;
     for (int i = 0; i < io->frames; i++, p += 2) {
         g += step;

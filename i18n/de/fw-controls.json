@@ -31,6 +31,14 @@
   "fw.ctl.row_key": "TASTE",
   "fw.ctl.row_name": "KARTENNAME",
   "fw.ctl.row_colour": "FARBE",
+  "fw.ctl.row_mode": "MODUS",
+  "fw.ctl.mode_free": "FREI",
+  "fw.ctl.mode_alt": "WECHSEL",
+  "fw.ctl.mode_global": "GLOBAL · %s",
+  "fw.ctl.fn_prefix": "FUNKTION %d · ",
+  "fw.ctl.fn_new": "+ NEUE ZUWEISUNG · FUNKTION %d",
+  "fw.ctl.when_off": "%s · AUS",
+  "fw.ctl.press_only_note": "WECHSEL: NUR DRÜCKEN-ZUWEISUNGEN WIRKEN",
   "fw.mod.type_off": "AUS",
   "fw.mod.type_lfo": "LFO",
   "fw.mod.type_env": "HÜLLKURVE",
@@ -69,5 +77,7 @@
   "fw.ctlmap.group_pairs": "PAARE",
   "fw.ctlmap.group_pedals": "EXPRESSION",
   "fw.ctlmap.group_mods": "MODULATOREN",
-  "fw.ctlmap.hint_list": "MENU: ÖFFNEN · EFX: NÄCHSTER MODUS · CTRL HALTEN: KARTEN"
+  "fw.ctlmap.hint_list": "MENU: ÖFFNEN · EFX: NÄCHSTER MODUS · CTRL HALTEN: KARTEN",
+  "fw.fs.alt_on": "%s: FUNKTION 2",
+  "fw.fs.alt_off": "%s: FUNKTION 1"
 }

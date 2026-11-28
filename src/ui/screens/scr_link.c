@@ -176,7 +176,7 @@ static void link_line(struct ui_ctx *ui, const struct control *l, char *out, uns
                       l->key >= CK_TOE ? "" : l->when == CW_HOLD ? T(MSG_CTLMAP_PREFIX_HOLD) :
                       l->when == CW_MOMENT ? "MOM " :
                       !(l->modes & CM_STOMP) ? (l->modes & CM_SCENE ? T(MSG_LINK_PREFIX_SCENES) : "PRESET ") : "";
-    lv_snprintf(out, size, "%s%s \xC2\xBB %s", pre, lo, hi);
+    lv_snprintf(out, size, "%s%s%s \xC2\xBB %s", l->flags & CF_ALT ? "F2 " : "", pre, lo, hi);
 }
 
 /* ---------------------------------------------------------------- screen */

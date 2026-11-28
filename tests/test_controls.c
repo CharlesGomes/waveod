@@ -3,6 +3,7 @@
 #include "fw/wv_preset.h"
 #include "model/control.h"
 #include "model/expression.h"
+#include <math.h>
 #include "test.h"
 #include <string.h>
 
@@ -243,7 +244,7 @@ static void test_pedals(void)
 
     /* 01A: EXP 1A = the volume block's level, EXP 1B = the wah; the toe switch flips the group */
     const struct control *toe = control_first(&r, CK_TOE, CM_ALL, 0, CA_FN);
-    CHECK(toe && toe->arg == FSF_EXP_AB && control_from_global(&r, CK_TOE, CM_ALL, 0), "toe switch: EXP A/B (global)");
+    CHECK(toe && toe->arg == FSF_EXP_AB && control_from_global(&r, CK_TOE, CM_ALL, 0, 0), "toe switch: EXP A/B (global)");
     int va = find(c, CK_EXP1A, CM_ALL, CW_PRESS, CA_PARAM, 1, -1);
     int wb = find(c, CK_EXP1B, CM_ALL, CW_PRESS, CA_PARAM, 4, -1);
     CHECK(va >= 0 && wb >= 0 && (c->c[va].flags & CF_ORDER), "EXP targets converted to parameter links");
@@ -404,6 +405,67 @@ static void test_learn(void)
     test_now = 0;
 }
 
+/* polls pedal EXP 1 at raw (+ jitter, its sign flipping every 10 ms) for ms; how many polls reported a move */
+static int pedal_for(struct expression *x, struct rig *r, const struct globals *g, int raw, int jitter, int ms)
+{
+    int moves = 0;
+    for (int t = 0; t < ms; t += 5) {
+        test_now += 5;
+        const int v[2] = { raw + ((t / 10) & 1 ? jitter : -jitter), 0 };
+        moves += expression_poll(x, r, g, v, 0, 0);
+    }
+    return moves;
+}
+
+/* the pedal follows at once, ignores a pedal's jitter at rest, and a calibrated pedal reaches both ends */
+static void test_pedal_response(void)
+{
+    static struct rig r;
+    memset(&r, 0, sizeof r);
+    rig_init(&r, RIG_AVOID_NONE);
+    rig_load(&r, 0);
+    static struct globals g;
+    memset(&g, 0, sizeof g);
+    g.exp_min[0] = 19;                      /* the pedal's own calibration (heel 22 .. toe 171 when played) */
+    g.exp_max[0] = 171;
+    g.exp_toe[0] = 180;
+    static struct expression x;
+    expression_init(&x);
+    test_now = 1000;
+
+    pedal_for(&x, &r, &g, 22 << 4, 0, 50);
+    CHECK(x.pos[0] == 0.0f, "at the heel, a little above the calibrated heel: 0 (%g)", (double)x.pos[0]);
+    int moves = pedal_for(&x, &r, &g, 22 << 4, 6, 500);
+    CHECK(moves == 0 && x.pos[0] == 0.0f, "jitter of 6 counts at rest: no move (%d)", moves);
+    pedal_for(&x, &r, &g, 60 << 4, 0, 400);
+    moves = 0;
+    for (int i = 0; i < 40; i++)
+        moves += pedal_for(&x, &r, &g, (60 << 4) + (i % 5 == 2 ? 28 : i % 5 == 4 ? -28 : 0) + ((i / 2) & 1 ? 6 : -6),
+                           0, 5);
+    CHECK(moves == 0, "in the middle with peaks of 28 counts: no move (%d)", moves);
+
+    pedal_for(&x, &r, &g, 170 << 4, 0, 10);
+    CHECK(x.pos[0] > 0.9999f, "to the toe (a little short of the calibrated toe): 1 within 10 ms (%g)",
+          (double)x.pos[0]);
+
+    pedal_for(&x, &r, &g, 95 << 4, 0, 10);
+    float lin = expression_position(&g, 0, 95 << 4), want = atanf(0.30933624f * lin) / 0.3f;
+    float near = 24.0f / ((171 - 19) * 16.0f) / (1.0f - 2.0f * EXP_END_ZONE) * 1.01f;   /* the trail, EXP 1's curve */
+    CHECK(lin > 0.45f && lin < 0.55f && fabsf(x.pos[0] - want) <= near,
+          "to the middle: within the trail in 10 ms (%g, %g)", (double)x.pos[0], (double)want);
+    pedal_for(&x, &r, &g, 95 << 4, 0, 400);
+    CHECK(fabsf(x.pos[0] - want) < 0.001f, "... and there exactly once at rest (%g, %g)", (double)x.pos[0], (double)want);
+    float mid = x.pos[0];
+    moves = pedal_for(&x, &r, &g, 95 << 4, 7, 500);
+    CHECK(moves == 0 && x.pos[0] == mid, "jitter in the middle: no move (%d)", moves);
+    pedal_for(&x, &r, &g, (95 << 4) + 20, 0, 100);
+    CHECK(x.pos[0] > mid, "20 counts further (0.8 %% of the range): it follows (%g)", (double)x.pos[0]);
+
+    pedal_for(&x, &r, &g, 0, 0, 10);
+    CHECK(x.pos[0] == 0.0f, "back to the heel: 0 within 10 ms (%g)", (double)x.pos[0]);
+    test_now = 0;
+}
+
 /* the MIDI out bytes sent since the last call (TRS port; USB gets the same) */
 static int sent(uint8_t *buf)
 {
@@ -538,6 +600,131 @@ static void test_midi_links(void)
     sent(b);
 }
 
+/* a footswitch's mode (keymode): FREE plays its links as they are (the CF_ALT ones do nothing); ALTERNATE has two
+   functions, the CF_ALT links playing while the key is switched to them (across preset loads), press links only */
+static void test_alt(void)
+{
+    static struct rig r;
+    memset(&r, 0, sizeof r);
+    rig_init(&r, RIG_AVOID_NONE);
+    rig_load(&r, 0);
+    int slot = -1;
+    for (int i = 0; i < PRESET_SLOTS && slot < 0; i++)
+        if (rig_slot_used(&r, i))
+            slot = i;
+    CHECK(slot >= 0, "a block to switch (%d)", slot);
+    struct preset_controls *c = &r.preset.controls;
+    c->count = 0;
+    memset(c->keymode, 0, sizeof c->keymode);
+    memset(r.global.keymode, 0, sizeof r.global.keymode);
+    struct control blk = { .key = CK_D, .modes = CM_STOMP, .when = CW_PRESS, .action = CA_BLOCK, .slot = (int8_t)slot };
+    struct control tap = { .key = CK_D, .modes = CM_STOMP, .when = CW_PRESS, .action = CA_FN, .slot = -1,
+                           .arg = FSF_TAP, .flags = CF_ALT };
+    struct control hold = { .key = CK_D, .modes = CM_STOMP, .when = CW_HOLD, .action = CA_FN, .slot = -1,
+                            .arg = FSF_TUNER };
+    preset_control_add(c, &blk);
+    preset_control_add(c, &tap);
+    preset_control_add(c, &hold);
+
+    /* FREE (the default): the second function's links do nothing, the switch neither; the long press works */
+    CHECK(!control_alternate(&r, CK_D, CM_STOMP) && control_keymode(c, CK_D, CM_STOMP, 0) == -1 &&
+          control_keymode(&r.global, CK_D, CM_STOMP, 1) == 0, "D: FREE, from the global table");
+    control_alt_flip(&r, CK_D);
+    CHECK(!control_alt(&r, CK_D, CM_STOMP) && control_count(&r, CK_D, CM_STOMP, 1, CA_NONE) == 1 &&
+          !control_acts(&r, &c->c[1], CM_STOMP, 0) && control_acts(&r, &c->c[2], CM_STOMP, 0),
+          "FREE, switched: still its links, the long press too; the CF_ALT one does nothing");
+    int on = r.preset.slot[slot].on;
+    runs = 0;
+    control_press(&r, CK_D, CM_STOMP, 0, run, 0);
+    CHECK(r.preset.slot[slot].on != on && runs == 0, "FREE: the press switches the block");
+
+    /* ALTERNATE in stomp mode (the preset's own): switched, the second function plays; no long press */
+    control_set_keymode(c, CK_D, CM_STOMP, 1);
+    CHECK(control_alternate(&r, CK_D, CM_STOMP) && !control_alternate(&r, CK_D, CM_PRESET) &&
+          control_keymode(c, CK_D, CM_STOMP, 0) == 1 && control_keymode(c, CK_D, CM_PRESET, 0) == -1 &&
+          control_alt(&r, CK_D, CM_STOMP), "ALTERNATE in stomp mode only, switched to its second function");
+    on = r.preset.slot[slot].on;
+    runs = ran_fn = 0;
+    control_press(&r, CK_D, CM_STOMP, 0, run, 0);
+    const struct control *first = control_first(&r, CK_D, CM_STOMP, 0, CA_NONE);
+    CHECK(runs == 1 && ran_fn == FSF_TAP && r.preset.slot[slot].on == on && first && first->arg == FSF_TAP &&
+          control_state(&r, CK_D, CM_STOMP, 0) == -1, "function 2: the press taps, the block stays");
+    CHECK(control_count(&r, CK_D, CM_STOMP, 1, CA_NONE) == 0 && !control_acts(&r, &c->c[2], CM_STOMP, 0) &&
+          control_acts(&r, &c->c[1], CM_STOMP, 0) && !control_acts(&r, &c->c[0], CM_STOMP, 0),
+          "ALTERNATE: no long press links act");
+    control_alt_flip(&r, CK_D);
+    runs = 0;
+    control_press(&r, CK_D, CM_STOMP, 0, run, 0);
+    CHECK(runs == 0 && r.preset.slot[slot].on != on && control_state(&r, CK_D, CM_STOMP, 0) >= 0,
+          "switched back: function 1, the block again");
+
+    /* momentary links do nothing in ALTERNATE (in either function) */
+    struct control mom = { .key = CK_D, .modes = CM_STOMP, .when = CW_MOMENT, .action = CA_BLOCK,
+                           .slot = (int8_t)slot };
+    preset_control_add(c, &mom);
+    rig_set_on(&r, slot, 0);
+    CHECK(control_moment(&r, CK_D, CM_STOMP, 1, run, 0) == 0 && !r.preset.slot[slot].on,
+          "ALTERNATE: the momentary link does nothing");
+    control_set_keymode(c, CK_D, CM_STOMP, 0);
+    CHECK(control_moment(&r, CK_D, CM_STOMP, 1, run, 0) == 1 && r.preset.slot[slot].on &&
+          control_keymode(c, CK_D, CM_STOMP, 0) == 0, "FREE (the preset's own): the momentary link again");
+    control_moment(&r, CK_D, CM_STOMP, 0, run, 0);
+    control_set_keymode(c, CK_D, CM_STOMP, 1);
+
+    /* stored and read back: when + 0x80, the modes after the labels */
+    static uint8_t buf[WVP_MAX];
+    static struct preset_controls back;
+    c->keymode[CK_A] = (uint8_t)(KM_SET(CM_PRESET));
+    int n = wvp_encode_controls(c, buf, sizeof buf);
+    CHECK(n > 0 && wvp_decode_controls(buf, (unsigned)n, &back) == 0 && back.count == c->count &&
+          back.c[1].flags == CF_ALT && back.c[1].when == CW_PRESS && back.c[0].flags == 0 &&
+          back.c[2].when == CW_HOLD && memcmp(back.keymode, c->keymode, sizeof c->keymode) == 0,
+          "encoded and decoded: the second function's links and the keys' modes kept");
+    unsigned len = (unsigned)(buf[1] | buf[2] << 8) - CK_KEYS;   /* as firmware from before the modes wrote it */
+    buf[1] = (uint8_t)len;
+    buf[2] = (uint8_t)(len >> 8);
+    CHECK(wvp_decode_controls(buf, (unsigned)n - CK_KEYS, &back) == 0 && back.keymode[CK_D] == 0 &&
+          back.count == c->count, "a table without the modes: every key FREE");
+    c->keymode[CK_A] = 0;
+
+    /* ALTERNATE with an empty second function: switched, the key does nothing */
+    preset_control_remove(c, 1);
+    control_alt_flip(&r, CK_D);
+    on = r.preset.slot[slot].on;
+    runs = 0;
+    control_press(&r, CK_D, CM_STOMP, 0, run, 0);
+    CHECK(control_alt(&r, CK_D, CM_STOMP) && runs == 0 && r.preset.slot[slot].on == on,
+          "ALTERNATE, function 2 empty: the press does nothing");
+
+    /* the global table's mode and second function, the switch kept across a preset load */
+    struct control gtap = tap;
+    preset_control_add(&r.global, &gtap);
+    control_set_keymode(&r.global, CK_D, CM_STOMP, 1);
+    rig_load(&r, 1);
+    r.preset.controls.count = 0;
+    memset(r.preset.controls.keymode, 0, sizeof r.preset.controls.keymode);
+    runs = ran_fn = 0;
+    control_press(&r, CK_D, CM_STOMP, 0, run, 0);
+    CHECK(control_alternate(&r, CK_D, CM_STOMP) && control_alt(&r, CK_D, CM_STOMP) && runs == 1 &&
+          ran_fn == FSF_TAP && control_edit_alternate(&r, &r.preset.controls, CK_D, CM_STOMP),
+          "global ALTERNATE, after a preset load: still TAP");
+    struct control none = { .key = CK_D, .modes = CM_STOMP, .when = CW_PRESS, .action = CA_NOTHING, .slot = -1,
+                            .flags = CF_ALT };
+    preset_control_add(&r.preset.controls, &none);
+    runs = 0;
+    control_press(&r, CK_D, CM_STOMP, 0, run, 0);
+    CHECK(control_alt(&r, CK_D, CM_STOMP) && runs == 0 && control_first(&r, CK_D, CM_STOMP, 0, CA_NONE) == 0,
+          "a preset's NOTHING keeps the global second function out");
+    r.preset.controls.count = 0;
+    control_set_keymode(&r.preset.controls, CK_D, CM_STOMP, 0);
+    CHECK(!control_alternate(&r, CK_D, CM_STOMP) && !control_alt(&r, CK_D, CM_STOMP) &&
+          !control_edit_alternate(&r, &r.preset.controls, CK_D, CM_STOMP) &&
+          control_edit_alternate(&r, &r.global, CK_D, CM_STOMP), "a preset FREE where the global table is ALTERNATE");
+    r.global.count--;
+    memset(r.global.keymode, 0, sizeof r.global.keymode);
+    r.alt_keys = 0;
+}
+
 /* the global table: where a preset has no links, its links run; stored and read back */
 static void test_global(void)
 {
@@ -547,7 +734,7 @@ static void test_global(void)
     rig_load(&r, 0);
     uint8_t b[64];
     sent(b);
-    CHECK(r.global.count > 20 && control_from_global(&r, CK_A, CM_PRESET, 0), "power-up: the factory global table");
+    CHECK(r.global.count > 20 && control_from_global(&r, CK_A, CM_PRESET, 0, 0), "power-up: the factory global table");
 
     /* preset mode BANK+ = TAP in the global table; a preset link of its own wins; NOTHING keeps it empty */
     struct preset_controls *g = &r.global;
@@ -564,7 +751,7 @@ static void test_global(void)
     preset_control_add(&r.preset.controls, &own);
     runs = ran_fn = 0;
     control_press(&r, CK_BANK_UP, CM_PRESET, 0, run, 0);
-    CHECK(runs == 1 && ran_fn == FSF_TUNER && !control_from_global(&r, CK_BANK_UP, CM_PRESET, 0),
+    CHECK(runs == 1 && ran_fn == FSF_TUNER && !control_from_global(&r, CK_BANK_UP, CM_PRESET, 0, 0),
           "the preset's own link wins (tuner)");
     r.preset.controls.c[r.preset.controls.count - 1].action = CA_NOTHING;
     runs = 0;
@@ -674,7 +861,9 @@ void test_controls(void)
     test_pedals();
     test_editing();
     test_learn();
+    test_pedal_response();
     test_midi_links();
     test_global();
+    test_alt();
     test_global_remove();
 }

@@ -349,7 +349,8 @@ volume), the EXP 1A / 1B / 2 targets (block, parameter in library order, min, ma
 CTRL groups (blocks each one switches) and the footswitch functions in two groups (stomp / preset mode).
 
 - `model/assign.c` turns them into what the screens show; `ui/footswitch.c` runs the footswitches like
-  `FUN_0002693C` (press = on release, long press, pairs, repeats); `model/expression.c` reads the pedals like
+  `FUN_0002693C` (press = on release, long press, pairs, repeats; waveod acts when stepped on when nothing can come
+  of holding the key, and switches an ALTERNADO key's two functions); `model/expression.c` reads the pedals like
   `FUN_0001AB10` / `FUN_000200D0` (calibration and toe switch from the global settings, EXP 1 curve
   atan(tan(0.3) x) / 0.3); `rig_ctrl`, `rig_exp`, `rig_exp_group` change the blocks like `FUN_0001EDE8`,
   `FUN_000201D8`, `FUN_0001FFBC`.

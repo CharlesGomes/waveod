@@ -31,6 +31,14 @@
   "fw.ctl.row_key": "KEY",
   "fw.ctl.row_name": "CARD NAME",
   "fw.ctl.row_colour": "COLOR",
+  "fw.ctl.row_mode": "MODE",
+  "fw.ctl.mode_free": "FREE",
+  "fw.ctl.mode_alt": "ALTERNATE",
+  "fw.ctl.mode_global": "GLOBAL · %s",
+  "fw.ctl.fn_prefix": "FUNCTION %d · ",
+  "fw.ctl.fn_new": "+ NEW LINK · FUNCTION %d",
+  "fw.ctl.when_off": "%s · OFF",
+  "fw.ctl.press_only_note": "ALTERNATE: ONLY PRESS LINKS ACT",
   "fw.mod.type_off": "OFF",
   "fw.mod.type_lfo": "LFO",
   "fw.mod.type_env": "ENVELOPE",
@@ -69,5 +77,7 @@
   "fw.ctlmap.group_pairs": "PAIRS",
   "fw.ctlmap.group_pedals": "EXPRESSION",
   "fw.ctlmap.group_mods": "MODULATORS",
-  "fw.ctlmap.hint_list": "MENU: OPEN · EFX: NEXT MODE · HOLD CTRL: CARDS"
+  "fw.ctlmap.hint_list": "MENU: OPEN · EFX: NEXT MODE · HOLD CTRL: CARDS",
+  "fw.fs.alt_on": "%s: FUNCTION 2",
+  "fw.fs.alt_off": "%s: FUNCTION 1"
 }

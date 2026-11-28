@@ -170,19 +170,30 @@ struct control {
     int8_t slot;
     uint8_t arg;
     uint8_t curve;                          /* pedals and MIDI keys: enum control_curve */
-    uint8_t flags;                          /* CF_ORDER, CF_PC */
+    uint8_t flags;                          /* CF_ORDER, CF_PC, CF_ALT */
     float off, on;                          /* CA_PARAM, CA_MIDI */
 };
 
 enum control_curve { CC_LINEAR, CC_SLOW, CC_FAST, CC_COUNT };   /* slow: fine near the heel; fast: near the toe */
 #define CF_ORDER 1                          /* CA_PARAM: arg is the parameter in library order (converted EXP targets) */
 #define CF_PC    2                          /* CA_MIDI: a program change, not a control change */
+/* A footswitch's (A..D, BANK -/+) second function (keys in ALTERNATE mode, keymode below): its links with CF_ALT
+   play instead of the others while the key is switched to it (held ALT_HOLD_MS, ui/footswitch.c; struct rig's
+   alt_keys). In FREE mode they are kept but do nothing. */
+#define CF_ALT   4
+/* A footswitch's mode per footswitch mode, struct preset_controls' keymode[key] (bits = enum control_mode):
+   FREE (0: its links as they are, press, long press and momentary) or ALTERNATE (the mode's bit: two functions,
+   the links without CF_ALT and those with it, held ALT_HOLD_MS to switch; only their press links act, the long
+   press and momentary ones are kept but do nothing). A preset's table decides where it has KM_SET(mode), else the
+   global table does (whose KM_SET bits mean nothing). */
+#define KM_SET(mode) ((mode) << 4)
 #define AUTO_OFF_MS 500                     /* an auto block goes off after this long at the heel */
 
 struct preset_controls {
     uint8_t count;
     uint8_t colour[CK_KEYS];                /* LED / card colour in stomp mode, 0 = from the block */
     char label[CK_KEYS][CONTROL_LABEL + 1]; /* name on the stomp card, "" = from the links */
+    uint8_t keymode[CK_KEYS];               /* FREE / ALTERNATE per footswitch mode, KM_SET: the preset's own */
     struct control c[CONTROL_MAX];
 };
 

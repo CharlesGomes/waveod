@@ -74,6 +74,33 @@ is read back from the first of them (the block's switch, or which value the para
 block elsewhere moves the key too. Removing a block removes its links; another effect in its place drops its
 parameter links.
 
+**A footswitch's mode.** Each footswitch (A-D, BANK -/+) has a **MODO** per footswitch mode (preset, stomp,
+scenes): **LIVRE** (free, the default) or **ALTERNADO** (alternate).
+
+- LIVRE: its links as described above, APERTAR, SEGURAR and ENQUANTO PISA.
+- ALTERNADO: two functions, FUNÇÃO 1 and FUNÇÃO 2, each a list of links. Holding the footswitch 2 s switches
+  between them ("D: FUNÇÃO 2" / "D: FUNÇÃO 1"); letting it go before 2 s is a press however long it was held. Only
+  APERTAR links act: the key has no long press and no momentary links. Its SEGURAR and ENQUANTO PISA links are kept
+  (shown as SEGURAR · DESLIG., struck through in the Studio) and act again in LIVRE, and FUNÇÃO 2 is kept while the
+  key is LIVRE. An empty FUNÇÃO 2 still switches: the key then does nothing until it is switched back.
+
+The function a key plays stays across presets (a key LIVRE in a preset plays its links as they are there); changing
+its mode starts it on FUNÇÃO 1. The global table has a mode per key, and a preset uses it unless it sets its own
+(MODO: GLOBAL · ... on a preset). Where the mode is set: the key's links screen (CONTROLES › key, the MODO row; in
+ALTERNADO the rows FUNÇÃO 1 · ..., + NOVA LIGAÇÃO · FUNÇÃO 1, FUNÇÃO 2 · ..., + NOVA LIGAÇÃO · FUNÇÃO 2), and the
+Studio's controls editor (the key's Modo field; Função 1 / Função 2 sections; the key shows 2 funções in the list).
+The destination screen offers no QUANDO for an ALTERNADO key's links. The stomp cards and CONTROLES show the
+function each key plays (F2). Stored in the table (chunk 11): FUNÇÃO 2's links as `when + 0x80`, the modes as one
+byte per key after the labels (the mode's bit = ALTERNADO, the bit << 4 = set by the preset); earlier firmware drops
+those links and reads every key as LIVRE.
+
+**When a press acts.** A press waits for the footswitch to be let go only when it has to: while it is down it may
+still become a long press, a pair or the switch between functions. A footswitch with none of these (LIVRE, no
+SEGURAR links, its own or the global table's, in no pair with links) acts as it is stepped
+on; one in a pair with links (A + B the tuner, C + D the looper...) acts 180 ms after, unless the pair's other key
+came. With the factory global table, preset mode's A-D also hold to their preset (SEGURAR), so they still act when
+let go; a NOTHING on their SEGURAR group makes them act when stepped on.
+
 Presets saved before the table (and the factory presets) get one from what the stock firmware stored: CTRL 1-4
 become block links of their members, the preset CTRL the active key's links; in scene mode A-D recall scenes 1-4,
 BANK -/+ step to the previous / next preset and the pairs are preset mode's. What is the factory presets' (preset

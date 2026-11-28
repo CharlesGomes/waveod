@@ -112,7 +112,8 @@ static void refresh(struct ui_ctx *ui)
         const struct preset_controls *tab = control_table(r, i, CM_STOMP, 0);
         int own = tab->colour[i];
         uint32_t col = own ? theme_led_colour(own) : used ? theme_menu_color(menu) : C_ACCENT;
-        const char *label = tab->label[i];
+        int alt = control_alt(r, i, CM_STOMP);   /* its second function: the card's name is the first one's */
+        const char *label = alt ? "" : tab->label[i];
         char name[32], tag[16] = "";
         if (label[0]) {
             lv_snprintf(name, sizeof name, "%s", label);
@@ -146,6 +147,11 @@ static void refresh(struct ui_ctx *ui)
             lv_snprintf(tag, sizeof tag, "%s", T(MSG_STOMP_SCENE_TAG));
         else if (k->midi >= 0 && k->fn == FSF_NONE)
             lv_snprintf(tag, sizeof tag, "MIDI");
+        if (alt) {
+            char t[16];
+            lv_snprintf(t, sizeof t, "F2%s%s", tag[0] ? " " : "", tag);
+            lv_snprintf(tag, sizeof tag, "%s", t);
+        }
         int lit = stateful ? on : k->fn != FSF_NONE || k->scene != -1 || k->midi >= 0;
         theme_set_bg(c->box, stateful && on ? (used && !own ? theme_menu_dim(menu) : 0x161514) : C_BG);
         theme_set_border(c->box, stateful && on ? col : 0x2A2926);

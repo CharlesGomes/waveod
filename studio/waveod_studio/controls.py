@@ -27,7 +27,8 @@ PRESS, HOLD, MOMENT = range(3)
 NONE, FN, BLOCK, PARAM, SCENE_ACT, MIDI, NOTHING = range(7)    # NOTHING: not even the global links
 ACTION_COUNT = 7
 LINEAR, SLOW, FAST = range(3)
-CF_ORDER, CF_PC = 1, 2
+CF_ORDER, CF_PC, CF_ALT = 1, 2, 4      # CF_ALT: an ALTERNATE footswitch's second function (Table.keymode)
+WHEN_ALT = 0x80                             # in the chunk: a second function's link has when + WHEN_ALT
 SCENE_NEXT, SCENE_PREV = 0xFE, 0xFD
 SCENE_COUNT = 4
 CONTROL_MAX, LABEL_LEN = 48, 8
@@ -117,21 +118,45 @@ class Link:
         return self.action == MIDI and bool(self.flags & CF_PC)
 
 
+def km_set(mode):
+    """keymode bit: the preset's table sets the key's mode in `mode` (else the global table's counts)"""
+    return mode << 4
+
+
 class Table:
-    def __init__(self, links=None, colour=None, label=None):
+    """keymode[key]: a footswitch's mode per footswitch mode (fw/preset_format.h): the mode's bit = ALTERNATE (two
+    functions, switched by holding the key 2 s; press links only), clear = FREE; km_set(mode) = a preset's own"""
+    def __init__(self, links=None, colour=None, label=None, keymode=None):
         self.links = list(links or [])
         self.colour = list(colour or [0] * FOOTSWITCH_KEYS)
         self.label = list(label or [''] * FOOTSWITCH_KEYS)
+        self.keymode = list(keymode or [0] * FOOTSWITCH_KEYS)
 
     def copy(self):
-        return Table([l.copy() for l in self.links], self.colour, self.label)
+        return Table([l.copy() for l in self.links], self.colour, self.label, self.keymode)
+
+    def mode_of(self, key, mode, glob=False):
+        """the key's mode here: 1 ALTERNATE, 0 FREE, -1 the global table's (a preset that did not set it)"""
+        if key >= FOOTSWITCH_KEYS:
+            return 0
+        if not glob and not self.keymode[key] & km_set(mode):
+            return -1
+        return int(bool(self.keymode[key] & mode))
+
+    def set_mode(self, key, mode, value):
+        """value as mode_of gives it"""
+        m = self.keymode[key] & ~(mode | km_set(mode))
+        if value >= 0:
+            m |= km_set(mode) | (mode if value else 0)
+        self.keymode[key] = m
 
     # ------------------------------------------------------------------ the chunk (fw/wv_preset.c)
     def encode(self):
         """the chunk's body"""
         out = bytearray([len(self.links)])
         for l in self.links:
-            out += struct.pack('<BBBBbB', l.key, l.modes, l.when, l.action, l.slot, l.arg)
+            when = l.when | (WHEN_ALT if l.key < FOOTSWITCH_KEYS and l.flags & CF_ALT else 0)
+            out += struct.pack('<BBBBbB', l.key, l.modes, when, l.action, l.slot, l.arg)
             if sweeps(l.key) or l.action == MIDI:
                 out += bytes([l.curve, l.flags])
             if l.action in (PARAM, MIDI):
@@ -139,6 +164,7 @@ class Table:
         for k in range(FOOTSWITCH_KEYS):
             name = self.label[k].encode('latin-1', 'replace')[:LABEL_LEN]
             out += bytes([self.colour[k], len(name)]) + name
+        out += bytes(m & 0x77 for m in self.keymode)
         return bytes(out)
 
     @classmethod
@@ -152,6 +178,8 @@ class Table:
             if at + 6 > len(b):
                 return None
             key, modes, when, action, slot, arg = struct.unpack_from('<BBBBbB', b, at)
+            alt = bool(when & WHEN_ALT) and key < FOOTSWITCH_KEYS
+            when &= ~WHEN_ALT
             l = Link(key, modes, when, action, slot, arg)
             at += 6
             if sweeps(key) or action == MIDI:
@@ -165,6 +193,7 @@ class Table:
                     return None
                 l.off, l.on = struct.unpack_from('<ff', b, at)
                 at += 8
+            l.flags = (l.flags & ~CF_ALT) | (CF_ALT if alt else 0)
             midi_ok = action == MIDI and 0 <= slot < 16 and arg < 128 and 0 <= l.off <= 127 and 0 <= l.on <= 127
             if (key_valid(key) and NONE < action < ACTION_COUNT and when <= MOMENT and
                     (action in (FN, SCENE_ACT, NOTHING) or midi_ok or (action != MIDI and 0 <= slot < SLOTS)) and
@@ -176,6 +205,11 @@ class Table:
             t.colour[k] = b[at]
             t.label[k] = b[at + 2:at + 2 + min(b[at + 1], LABEL_LEN)].split(b'\0')[0].decode('latin-1')
             at += 2 + b[at + 1]
+        for k in range(FOOTSWITCH_KEYS):       # the keys' modes (firmware from before them: none, every key FREE)
+            if at >= len(b):
+                break
+            t.keymode[k] = b[at] & 0x77
+            at += 1
         return t
 
     # ------------------------------------------------------------------ queries

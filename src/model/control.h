@@ -9,11 +9,35 @@
 #include "model/rig.h"
 
 /* The table key's group (hold = the long press group; pedals and MIDI keys: CM_ALL, 0) runs from: the preset's when
-   it has a link there (CA_NOTHING too), else the global one (r->global). Every function below goes by it. */
+   it has a link there (CA_NOTHING too), else the global one (r->global). Every function below goes by it, in the
+   function the key plays now (control_alt); control_table_alt names it (alt: the second one). Only the links that
+   act count: an ALTERNATE key's press links of that function (its long press and momentary ones do nothing). */
 const struct preset_controls *control_table(const struct rig *r, int key, int mode, int hold);
+const struct preset_controls *control_table_alt(const struct rig *r, int key, int mode, int hold, int alt);
 
-/* Whether that group has links and they are the global table's. */
-int control_from_global(const struct rig *r, int key, int mode, int hold);
+/* Whether that group (alt: of the second function) has links and they are the global table's. */
+int control_from_global(const struct rig *r, int key, int mode, int hold, int alt);
+
+/* A footswitch's mode (keymode, fw/preset_format.h): whether it is ALTERNATE in `mode` (the preset's table where it
+   set it, else the global one's): two functions, held ALT_HOLD_MS to switch (ui/footswitch.c), no long press.
+   control_alt: it plays its second function now (ALTERNATE and switched to it, r->alt_keys); the switch stays
+   across preset loads, a key FREE in a preset plays its links as they are there. */
+int control_alternate(const struct rig *r, int key, int mode);
+int control_alt(const struct rig *r, int key, int mode);
+void control_alt_flip(struct rig *r, int key);
+
+/* Whether link l acts now in `mode`: of the function its key plays (FREE: the links without CF_ALT; ALTERNATE:
+   the function switched to, press links only). global: the key's mode as the global table has it (editing it). */
+int control_acts(const struct rig *r, const struct control *l, int mode, int global);
+
+/* Editing a key's mode in table c (mode = one enum control_mode bit): 1 ALTERNATE, 0 FREE, -1 the global
+   table's (a preset that did not set it; global = c is the global table: never -1). */
+int control_keymode(const struct preset_controls *c, int key, int mode, int global);
+void control_set_keymode(struct preset_controls *c, int key, int mode, int value);
+
+/* Whether key is ALTERNATE in `mode` as edited table c (the preset's or r->global) has it: c's own mode, else the
+   global table's. */
+int control_edit_alternate(const struct rig *r, const struct preset_controls *c, int key, int mode);
 
 /* functions and scenes of a pressed key, for the UI (footswitch.c) */
 typedef void (*control_run_fn)(void *ctx, const struct control *link);

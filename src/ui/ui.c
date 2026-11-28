@@ -20,6 +20,7 @@
 #define TOAST_MS      2500
 #define METER_MS      50
 #define STATS_MS      250
+#define PEDAL_DRAW_MS 40
 #define DRAG_RANGE_PX 200           /* a drag this long sweeps a whole parameter range */
 
 static struct ui_ctx ctx;
@@ -749,7 +750,9 @@ void ui_tick(void)
         stats_at = now;
         ctx.rev++;                          /* the DSP load is on screen */
     }
-    const int raw[2] = { (int)(input_pot(POT_EXP1) * 4095.0f + 0.5f), (int)(input_pot(POT_EXP2) * 4095.0f + 0.5f) };
+    const int raw[2] = { input_pot_raw(POT_EXP1, 0), input_pot_raw(POT_EXP2, 0) };
+    static uint32_t pedal_drawn;
+    static uint8_t pedal_moved;
     if (ctx.learned || ctx.current == SCR_EXP_CAL) {    /* told (learning) or only read (calibrating), nothing acts */
         int key = expression_learn(&pedals, ctx.rig, ctx.globals, raw);
         if (key >= 0 && ctx.learned) {
@@ -758,6 +761,13 @@ void ui_tick(void)
             fn(&ctx, key, 0);
         }
     } else if (expression_poll(&pedals, ctx.rig, ctx.globals, raw, footswitch_link, &ctx)) {
+        pedal_moved = 1;
+    }
+    /* a moving pedal changes its parameters every 5 ms; the screen follows at most every PEDAL_DRAW_MS so that
+       drawing does not slow the loop that reads the pedal */
+    if (pedal_moved && now - pedal_drawn >= PEDAL_DRAW_MS) {
+        pedal_moved = 0;
+        pedal_drawn = now;
         ui_changed();
     }
     footswitch_tick(&ctx);

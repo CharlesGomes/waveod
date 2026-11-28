@@ -26,6 +26,10 @@ int input_poll(struct input_event *ev, int max);
 /* Smoothed potentiometer / pedal position, 0..1. */
 float input_pot(int pot);
 
+/* A potentiometer's / pedal's last reading, 0..4095, as it is (the pedals smooth their own, model/expression.c):
+   the computer's while it drives it (protocol 15), or with `physical` the pedal's own. */
+int input_pot_raw(int pot, int physical);
+
 /* Button id of a BTN_x mask. */
 static inline uint8_t input_button_id(uint32_t mask)
 {

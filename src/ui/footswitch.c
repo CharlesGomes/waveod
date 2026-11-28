@@ -10,6 +10,7 @@
 #include "ui/i18n.h"
 
 #define COMBO_MS   180                      /* second key of a pair within this: the pair (18 ticks) */
+#define ALT_HOLD_MS 2000                    /* a key with an alternate function held this long switches to the other */
 #define REPEAT_MS  200                      /* bank / preset steps while held */
 #define KEYS       6
 
@@ -23,6 +24,9 @@ static const struct {
 
 static struct {
     uint8_t down, held, in_combo;           /* key bit masks */
+    uint8_t switched;                       /* keys that switched functions while down (ALT_HOLD_MS) */
+    uint8_t fired;                          /* keys whose press already ran when stepped on */
+    uint8_t pending;                        /* ... runs COMBO_MS after, unless the pair's other key came */
     uint32_t pressed_at[KEYS];
     int combo;                              /* pair index while its keys are down, -1 */
     int repeat_fn;                          /* function repeated while a key is held, 0 = none */
@@ -238,6 +242,22 @@ static int repeats(int fn)
     return fn == FSF_BANK_UP || fn == FSF_BANK_DOWN || fn == FSF_PRESET_UP || fn == FSF_PRESET_DOWN;
 }
 
+/* A press runs when the key is let go: until then it may still become a long press, a pair or (an ALTERNATE key)
+   the switch to its other function. A key that can be none of these (FREE, no long press links, in no pair with
+   links) acts when stepped on; one in a pair with links COMBO_MS later, unless the pair's other key came. */
+static int in_live_pair(struct ui_ctx *ui, int k, int mode)
+{
+    for (int c = 0; c < 4; c++)
+        if ((pairs[c].a == k || pairs[c].b == k) && control_count(ui->rig, CK_COMBO + c, mode, 0, CA_NONE))
+            return 1;
+    return 0;
+}
+
+static int acts_when_down(struct ui_ctx *ui, int k, int mode)
+{
+    return !ui->learned && !control_alternate(ui->rig, k, mode) && !control_count(ui->rig, k, mode, 1, CA_NONE);
+}
+
 /* the EXP 2 jack's footswitches: their global function when the jack is set for them, on release */
 static int external(struct ui_ctx *ui, const struct input_event *ev)
 {
@@ -265,6 +285,9 @@ int footswitch_input(struct ui_ctx *ui, const struct input_event *ev)
     if (ev->type == IN_PRESS) {
         fs.down |= bit;
         fs.held &= (uint8_t)~bit;
+        fs.switched &= (uint8_t)~bit;
+        fs.fired &= (uint8_t)~bit;
+        fs.pending &= (uint8_t)~bit;
         fs.pressed_at[k] = now;
         moment(ui, k, 1);
         for (int c = 0; c < 4 && fs.combo < 0; c++) {
@@ -275,12 +298,23 @@ int footswitch_input(struct ui_ctx *ui, const struct input_event *ev)
                 fs.in_combo = (uint8_t)(1u << pairs[c].a | 1u << pairs[c].b);
             }
         }
+        int mode = footswitch_mode_bit(ui);
+        if (!(fs.in_combo & bit) && acts_when_down(ui, k, mode)) {
+            if (in_live_pair(ui, k, mode)) {
+                fs.pending |= bit;
+            } else {
+                fs.fired |= bit;
+                press(ui, k, 0);
+            }
+        }
         return 1;
     }
     if (ev->type == IN_HOLD) {
         fs.held |= bit;
         if (fs.in_combo & bit)
             return 1;                       /* a held pair does nothing */
+        if (!ui->learned && control_alternate(ui->rig, k, footswitch_mode_bit(ui)))
+            return 1;                       /* ALTERNATE: holding it switches functions (ALT_HOLD_MS), no long press */
         const struct control *l = control_first(ui->rig, k, footswitch_mode_bit(ui), 1, CA_FN);
         int fn = l && !ui->learned ? l->arg : FSF_NONE;
         press(ui, k, 1);
@@ -291,9 +325,14 @@ int footswitch_input(struct ui_ctx *ui, const struct input_event *ev)
         return 1;
     }
     if (ev->type == IN_RELEASE) {
+        int mode = footswitch_mode_bit(ui);
         fs.down &= (uint8_t)~bit;
         fs.repeat_fn = 0;
-        moment(ui, k, 0);
+        if (!(fs.switched & bit))           /* (switched: an ALTERNATE key, without momentary links) */
+            moment(ui, k, 0);
+        uint8_t fired = fs.fired & bit;
+        fs.fired &= (uint8_t)~bit;
+        fs.pending &= (uint8_t)~bit;
         if (fs.in_combo & bit) {
             fs.in_combo &= (uint8_t)~bit;
             if (!fs.in_combo && fs.combo >= 0) {
@@ -306,12 +345,34 @@ int footswitch_input(struct ui_ctx *ui, const struct input_event *ev)
             }
             return 1;
         }
-        if (!(fs.held & bit))
-            press(ui, k, 0);
+        if ((fs.switched & bit) || fired)
+            ;                               /* switched functions, or the press ran when stepped on */
+        else if (!(fs.held & bit) || (!ui->learned && control_alternate(ui->rig, k, mode)))
+            press(ui, k, 0);                /* ALTERNATE: let go short of ALT_HOLD_MS, a press however long */
         fs.held &= (uint8_t)~bit;
+        fs.switched &= (uint8_t)~bit;
         return 1;
     }
     return 0;
+}
+
+/* an ALTERNATE key held ALT_HOLD_MS: it plays its other function from now on, across presets */
+static void alt_tick(struct ui_ctx *ui, uint32_t now)
+{
+    int mode = footswitch_mode_bit(ui);
+    for (int k = 0; k < KEYS; k++) {
+        uint8_t bit = (uint8_t)(1u << k);
+        if (!(fs.down & bit) || (fs.switched & bit) || (fs.in_combo & bit) || ui->learned ||
+            now - fs.pressed_at[k] < ALT_HOLD_MS || !control_alternate(ui->rig, k, mode))
+            continue;
+        fs.switched |= bit;
+        control_alt_flip(ui->rig, k);
+        char text[48];
+        lv_snprintf(text, sizeof text, T(control_alt(ui->rig, k, mode) ? MSG_FS_ALT_ON : MSG_FS_ALT_OFF),
+                    ui_key_name(k));
+        ui_toast(text);
+        ui_changed();
+    }
 }
 
 void footswitch_press(struct ui_ctx *ui, int key)
@@ -320,8 +381,27 @@ void footswitch_press(struct ui_ctx *ui, int key)
         press(ui, key, 0);
 }
 
+/* the keys in a pair with links: their press COMBO_MS after they were stepped on, unless the pair formed */
+static void pending_tick(struct ui_ctx *ui, uint32_t now)
+{
+    for (int k = 0; k < KEYS; k++) {
+        uint8_t bit = (uint8_t)(1u << k);
+        if (!(fs.pending & bit))
+            continue;
+        if (!(fs.down & bit) || (fs.in_combo & bit)) {
+            fs.pending &= (uint8_t)~bit;
+        } else if (now - fs.pressed_at[k] >= COMBO_MS) {
+            fs.pending &= (uint8_t)~bit;
+            fs.fired |= bit;
+            press(ui, k, 0);
+        }
+    }
+}
+
 void footswitch_tick(struct ui_ctx *ui)
 {
+    pending_tick(ui, time_ms());
+    alt_tick(ui, time_ms());
     if (fs.repeat_fn && (int32_t)(time_ms() - fs.repeat_at) >= 0) {
         fs.repeat_at += REPEAT_MS;
         run(ui, fs.repeat_fn);

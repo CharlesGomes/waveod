@@ -52,6 +52,8 @@ struct rig {
     uint8_t midi_sent[CONTROL_MAX]; /* MIDI out links (by table index): the CC value sent last + 1, 0 = none yet */
     struct preset_controls global;  /* the global control table (fw/presets.c; model/control.c runs it) */
     uint8_t global_sent[CONTROL_MAX];   /* as midi_sent, for the global table (kept across preset loads) */
+    uint8_t alt_keys;               /* footswitches (bit = enum control_key A..BANK +) switched to their alternate
+                                       function (CF_ALT links), kept across preset loads, not stored */
     uint8_t scene_mode;             /* footswitches in scene mode: block switches go to the active scene even while the
                                        scenes are all alike (otherwise those keep the four alike) */
     uint8_t scene_auto;             /* a parameter edited while the scenes are in play (rig_scene_editing) becomes a

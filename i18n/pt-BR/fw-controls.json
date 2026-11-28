@@ -31,6 +31,14 @@
   "fw.ctl.row_key": "TECLA",
   "fw.ctl.row_name": "NOME NO CARD",
   "fw.ctl.row_colour": "COR",
+  "fw.ctl.row_mode": "MODO",
+  "fw.ctl.mode_free": "LIVRE",
+  "fw.ctl.mode_alt": "ALTERNADO",
+  "fw.ctl.mode_global": "GLOBAL · %s",
+  "fw.ctl.fn_prefix": "FUNÇÃO %d · ",
+  "fw.ctl.fn_new": "+ NOVA LIGAÇÃO · FUNÇÃO %d",
+  "fw.ctl.when_off": "%s · DESLIG.",
+  "fw.ctl.press_only_note": "ALTERNADO: SÓ AS LIGAÇÕES APERTAR AGEM",
   "fw.mod.type_off": "DESLIGADO",
   "fw.mod.type_lfo": "LFO",
   "fw.mod.type_env": "ENVELOPE",
@@ -69,5 +77,7 @@
   "fw.ctlmap.group_pairs": "PARES",
   "fw.ctlmap.group_pedals": "PEDAIS",
   "fw.ctlmap.group_mods": "MODULADORES",
-  "fw.ctlmap.hint_list": "MENU: ABRIR · EFX: PRÓXIMO MODO · SEGURE CTRL: CARDS"
+  "fw.ctlmap.hint_list": "MENU: ABRIR · EFX: PRÓXIMO MODO · SEGURE CTRL: CARDS",
+  "fw.fs.alt_on": "%s: FUNÇÃO 2",
+  "fw.fs.alt_off": "%s: FUNÇÃO 1"
 }

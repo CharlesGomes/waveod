@@ -39,6 +39,18 @@ def main():
     view = webapp.table_view(t)
     check(webapp.table_from(view).links == t.links, 'table_view / table_from round trip')
 
+    alt = dict(page, keymode=[0, 0, 0, C.km_set(C.STOMP) | C.STOMP | 0x88, 0, 0], links=page['links'] + [
+        link(C.D, C.STOMP, C.PRESS, C.FN, -1, 8, flags=C.CF_ALT)])
+    t2 = webapp.table_from(alt)
+    back2 = C.Table.decode(t2.encode())
+    check(t2.keymode[C.D] == C.km_set(C.STOMP) | C.STOMP and back2.keymode == t2.keymode and
+          back2.links[-1].flags == C.CF_ALT and t2.mode_of(C.D, C.STOMP) == 1 and t2.mode_of(C.D, C.PRESET) == -1 and
+          webapp.table_view(t2)['keymode'] == t2.keymode, 'D ALTERNATE in stomp mode, its second function: kept')
+    old = C.Table.decode(t2.encode()[:-C.FOOTSWITCH_KEYS])
+    check(old.keymode == [0] * C.FOOTSWITCH_KEYS and len(old.links) == len(t2.links), 'a table without the modes: every key FREE')
+    t2.set_mode(C.D, C.STOMP, -1)
+    check(t2.keymode[C.D] == 0 and t2.mode_of(C.D, C.STOMP, glob=True) == 0, 'set back to the global table\'s')
+
     g = webapp.table_from(page, is_global=True)
     check([l.action for l in g.links] == [C.MIDI, C.SCENE_ACT], 'the global table keeps functions, scenes and MIDI')
 

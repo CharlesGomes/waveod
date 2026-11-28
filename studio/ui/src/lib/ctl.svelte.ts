@@ -16,14 +16,14 @@ export interface CtlOpen {
 }
 
 const snapshot = (t: CtlTable, mods: ModSettings[] | null) => JSON.stringify([
-  t.links.filter((l) => !C.unset(l)), t.colour, t.label.map((s) => s.toUpperCase()), mods,
+  t.links.filter((l) => !C.unset(l)), t.colour, t.label.map((s) => s.toUpperCase()), C.keymodes(t), mods,
 ]);
 
 class Ctl {
   open = $state<CtlOpen | null>(null);
   loading = $state(false);
   busy = $state(false);
-  table = $state<CtlTable>({ links: [], colour: [], label: [] });
+  table = $state<CtlTable>({ links: [], colour: [], label: [], keymode: [] });
   mods = $state<ModSettings[] | null>(null);
   glob = $state<CtlTable | null>(null);
   blocks = $state<CtlBlock[]>([]);
@@ -95,7 +95,7 @@ class Ctl {
 
   private reset(o: CtlOpen) {
     this.open = o;
-    this.table = { links: [], colour: [0, 0, 0, 0, 0, 0], label: ['', '', '', '', '', ''] };
+    this.table = { links: [], colour: [0, 0, 0, 0, 0, 0], label: ['', '', '', '', '', ''], keymode: [0, 0, 0, 0, 0, 0] };
     this.mods = null;
     this.glob = null;
     this.blocks = [];
@@ -139,6 +139,7 @@ class Ctl {
       links: this.table.links.filter((l) => !C.unset(l) && (o.kind === 'preset' || C.globalOk(l))).map(C.copyLink),
       colour: [...this.table.colour],
       label: this.table.label.map((s) => s.toUpperCase().slice(0, C.LABEL_LEN)),
+      keymode: C.keymodes(this.table),
     };
     this.busy = true;
     try {
@@ -168,6 +169,16 @@ class Ctl {
     this.sel = null;
   }
 
+  /** a footswitch ALTERNATE in the mode (two functions, press links only), as the pedal plays this table */
+  alternateKey(key: number) { return C.alternate(this.table, this.glob, key, this.mode); }
+  get alternate() { return this.alternateKey(this.key); }
+  /** the picked key's mode here: 1 ALTERNATE, 0 FREE, -1 the global table's (a preset only) */
+  get keyMode() { return C.keyMode(this.table, this.key, this.mode, this.isGlobal); }
+  setKeyMode(v: number) {
+    C.setKeyMode(this.table, this.key, this.mode, v);
+    this.sel = null;
+  }
+
   /** the keys the list shows, in the pedal's order, by group */
   get keyGroups(): { title: string; keys: number[] }[] {
     const fs = [C.A, C.B, C.C, C.D, C.BANK_DOWN, C.BANK_UP, C.COMBO, C.COMBO + 1, C.COMBO + 2, C.COMBO + 3];
@@ -183,7 +194,7 @@ class Ctl {
   /** what a key does in the mode, for the rail: its first link in a word or two, whether that is a global one, how
    *  many more, and whether a NOTHING link silences the global ones */
   summary(key: number): { text: string; global: boolean; more: number; silenced: boolean } {
-    const run = C.runs(this.table, this.glob, key, this.mode).filter(([l]) => !C.unset(l));
+    const run = C.runs(this.table, this.glob, key, this.mode, false, this.alternateKey(key)).filter(([l]) => !C.unset(l));
     const silenced = !run.length && C.linksOf(this.table, key, this.mode).some((i) => this.table.links[i].action === C.NOTHING);
     return { text: run.length ? C.brief(run[0][0], this.blocks) : '', global: !!run[0]?.[1], more: Math.max(0, run.length - 1), silenced };
   }
@@ -198,8 +209,11 @@ class Ctl {
   }
 
   // ---------------------------------------------------------------- links
-  get own() { return C.linksOf(this.table, this.key, this.mode); }
-  get inherited() { return C.inherited(this.table, this.glob, this.key, this.mode); }
+  get own() { return this.ownOf(false); }
+  get inherited() { return this.inheritedOf(false); }
+  /** the key's links of its first function, or (alt) of its second one (an ALTERNATE footswitch's, CF_ALT) */
+  ownOf(alt: boolean) { return C.linksOf(this.table, this.key, this.mode, alt); }
+  inheritedOf(alt: boolean) { return C.inherited(this.table, this.glob, this.key, this.mode, alt, this.alternate); }
   private keyModes() { return C.everyMode(this.key) ? C.ALL : this.mode; }
 
   private guard(fn: () => void) {
@@ -215,13 +229,15 @@ class Ctl {
     this.guard(() => { this.sel = C.own(this.table, i, this.mode); });
   }
 
-  add() {
+  /** a new link; alt: one of an ALTERNATE footswitch's second function (holding it 2 s on the pedal switches to it) */
+  add(alt = false) {
     this.guard(() => {
-      const g = this.glob;
-      if (g && !C.group(this.table, this.key, this.mode, false).length && C.group(g, this.key, this.mode, false).length) {
-        this.copyGroup(C.group(g, this.key, this.mode, false)[0], false);   // the new one joins the global ones
+      const g = this.glob, am = this.alternate;
+      const a = alt && am;
+      if (g && !C.group(this.table, this.key, this.mode, false, a, am).length && C.group(g, this.key, this.mode, false, a, am).length) {
+        this.copyGroup(C.group(g, this.key, this.mode, false, a, am)[0], false);   // the new one joins the global ones
       }
-      this.sel = C.add(this.table, C.newLink(this.key, this.mode));
+      this.sel = C.add(this.table, C.newLink(this.key, this.mode, a));
       this.extra = this.extra.filter((k) => k !== this.key);
     });
   }
@@ -238,9 +254,10 @@ class Ctl {
     const g = this.glob;
     if (!g) return;
     const hold = g.links[gi].when === C.HOLD;
+    const alt = !!(g.links[gi].flags & C.CF_ALT);
     let at: number | null = null;
     this.guard(() => {
-      for (const i of C.group(g, this.key, this.mode, hold)) {
+      for (const i of C.group(g, this.key, this.mode, hold, alt, this.alternate)) {
         const n = C.add(this.table, { ...g.links[i], modes: this.keyModes() });
         if (i === gi) at = n;
       }
@@ -251,7 +268,8 @@ class Ctl {
   /** the key does nothing here in this preset (a NOTHING link hides the global ones of its group) */
   nothing(gi: number) {
     const hold = this.glob?.links[gi].when === C.HOLD;
-    this.guard(() => { C.add(this.table, C.link(this.key, this.keyModes(), hold ? C.HOLD : C.PRESS, C.NOTHING)); });
+    const flags = (this.glob?.links[gi].flags ?? 0) & C.CF_ALT;
+    this.guard(() => { C.add(this.table, { ...C.link(this.key, this.keyModes(), hold ? C.HOLD : C.PRESS, C.NOTHING), flags }); });
     this.sel = null;
   }
 

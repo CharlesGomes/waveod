@@ -11,8 +11,15 @@
  *                      moved or MIDI CC received
  *   NOME NO CARD       - / the name keyboard (A..D, BANK -/+)
  *   COR                automatic or a LED colour
+ *   MODO               (A..D, BANK -/+) LIVRE / ALTERNADO (keymode, fw/preset_format.h); on a preset also
+ *                      GLOBAL · (the global table's)
  *   one row per link   - / where it goes (the destination screen)
  *   + NOVA LIGAÇÃO     - / a new one, on the destination screen
+ * An ALTERNADO key has two functions, switched by holding it 2 s (ui/footswitch.c), its links in two lists:
+ *   FUNÇÃO 1 · one row per link (those without CF_ALT), + NOVA LIGAÇÃO · FUNÇÃO 1
+ *   FUNÇÃO 2 · one row per link (CF_ALT), + NOVA LIGAÇÃO · FUNÇÃO 2
+ * where only press links act: its long press and momentary ones show as off (kept for LIVRE). A LIVRE key's second
+ * function's links are kept, not shown.
  * MENU hold removes the selected link; EFX = the mode edited (preset, stomp, scenes); EXIT stops learning, else
  * goes back.
  * Touch: tap a row to select it (tap again = MENU press), drag it sideways = knob 1, hold a link = remove it.
@@ -37,14 +44,16 @@
 #define ROW_H    32
 #define DRAG_PX  24
 
-enum { R_KEY, R_NAME, R_COLOUR, R_LINKS };
+enum { R_KEY, R_NAME, R_COLOUR, R_MODE, R_LINKS };
 
 static struct {
     struct row_list list;
-    char titles[ROW_LIST_MAX][24];
+    char titles[ROW_LIST_MAX][64];
     int key;                                /* enum control_key */
     int mode;                               /* enum control_mode bit edited */
+    int alternate;                          /* the key is ALTERNADO in that mode (two functions) */
     int links[CONTROL_MAX], nlinks;         /* table entries of the key, in the rows' order */
+    int npri;                               /* ... the first npri its first function's, then the second one's */
     uint8_t from_global[CONTROL_MAX];       /* that row is a global link (a group the preset has no links in) */
     int global;                             /* editing the global table (GLOBAL › CONTROLES GLOBAIS) */
     int first;                              /* the first link row (R_LINKS) */
@@ -102,9 +111,53 @@ static int step_key(int mode, int key, int d)
     return key;
 }
 
-static int in_group(const struct control *l, int hold)
+/* a link of the key's first function (alt 0) or its second one (alt 1, CF_ALT) */
+static int in_function(const struct control *l, int alt)
 {
-    return l->key == s.key && (l->modes & s.mode) && (hold ? l->when == CW_HOLD : l->when != CW_HOLD);
+    return ((l->flags & CF_ALT) != 0) == (alt != 0);
+}
+
+/* the links of a group that act (model/control.c): a LIVRE key's press (with the momentary) or long press links, an
+   ALTERNADO key's press links */
+static int in_group(const struct control *l, int hold, int alt)
+{
+    if (l->key != s.key || !(l->modes & s.mode) || !in_function(l, alt))
+        return 0;
+    if (s.alternate)
+        return !hold && l->when == CW_PRESS;
+    return hold ? l->when == CW_HOLD : l->when != CW_HOLD;
+}
+
+/* rows: the (first function's) links, + NOVA LIGAÇÃO, then (ALTERNADO) the second function's and its + NOVA LIGAÇÃO */
+static int row_add(void)
+{
+    return s.first + s.npri;
+}
+
+static int row_add_alt(void)
+{
+    return s.alternate ? row_add() + 1 + (s.nlinks - s.npri) : -1;
+}
+
+static int last_row(void)
+{
+    return s.alternate ? row_add_alt() : row_add();
+}
+
+/* the link a row shows (index into s.links), -1 = none */
+static int link_at(int row)
+{
+    if (row >= s.first && row < row_add())
+        return row - s.first;
+    if (s.alternate && row > row_add() && row < row_add_alt())
+        return s.npri + row - row_add() - 1;
+    return -1;
+}
+
+static int row_alt(int row)
+{
+    int k = link_at(row);
+    return k >= s.npri;
 }
 
 /* the key's links in the edited mode; on a preset, the global ones of the groups (press, long press) it has none
@@ -112,38 +165,48 @@ static int in_group(const struct control *l, int hold)
 static void collect(struct ui_ctx *ui)
 {
     const struct preset_controls *c = table(ui), *g = &ui->rig->global;
+    s.alternate = s.key < CK_KEYS && control_edit_alternate(ui->rig, c, s.key, s.mode);
     s.first = R_LINKS;
-    int max = ROW_LIST_MAX - s.first - 1, own[2] = { 0, 0 };
-    s.nlinks = 0;
-    for (int i = 0; i < c->count && s.nlinks < max; i++)
-        if (c->c[i].key == s.key && (c->c[i].modes & s.mode)) {
-            own[c->c[i].when == CW_HOLD]++;
-            s.from_global[s.nlinks] = 0;
-            s.links[s.nlinks++] = i;
-        }
-    for (int i = 0; !s.global && i < g->count && s.nlinks < max; i++)
-        if ((in_group(&g->c[i], 0) && !own[0]) || (in_group(&g->c[i], 1) && !own[1])) {
-            s.from_global[s.nlinks] = 1;
-            s.links[s.nlinks++] = i;
-        }
+    int max = ROW_LIST_MAX - s.first - 2;
+    s.nlinks = s.npri = 0;
+    for (int alt = 0; alt < (s.alternate ? 2 : 1); alt++) {
+        int own[2] = { 0, 0 };
+        for (int i = 0; i < c->count && s.nlinks < max; i++)
+            if (c->c[i].key == s.key && (c->c[i].modes & s.mode) && in_function(&c->c[i], alt)) {
+                own[0] += in_group(&c->c[i], 0, alt);
+                own[1] += in_group(&c->c[i], 1, alt);
+                s.from_global[s.nlinks] = 0;
+                s.links[s.nlinks++] = i;
+            }
+        for (int i = 0; !s.global && i < g->count && s.nlinks < max; i++)
+            if ((in_group(&g->c[i], 0, alt) && !own[0]) || (in_group(&g->c[i], 1, alt) && !own[1])) {
+                s.from_global[s.nlinks] = 1;
+                s.links[s.nlinks++] = i;
+            }
+        if (!alt)
+            s.npri = s.nlinks;
+    }
 }
 
 static int row_global(int row)
 {
-    return row >= s.first && row < s.first + s.nlinks && s.from_global[row - s.first];
+    int k = link_at(row);
+    return k >= 0 && s.from_global[k];
 }
 
 /* a row's link in the edited table, -1 = none (or a global link shown on a preset) */
 static int row_link(int row)
 {
-    return row >= s.first && row < s.first + s.nlinks && !row_global(row) ? s.links[row - s.first] : -1;
+    int k = link_at(row);
+    return k >= 0 && !s.from_global[k] ? s.links[k] : -1;
 }
 
 static const struct control *row_control(struct ui_ctx *ui, int row)
 {
-    if (row < s.first || row >= s.first + s.nlinks)
+    int k = link_at(row);
+    if (k < 0)
         return 0;
-    return row_global(row) ? &ui->rig->global.c[s.links[row - s.first]] : &table(ui)->c[s.links[row - s.first]];
+    return s.from_global[k] ? &ui->rig->global.c[s.links[k]] : &table(ui)->c[s.links[k]];
 }
 
 static int key_modes(void)
@@ -153,13 +216,13 @@ static int key_modes(void)
 
 /* the global links of a group (hold: the long press one) copied into the preset, which then has that group; the
    table index of the copy of global link `which` (-1: none / the table is full) */
-static int copy_group(struct ui_ctx *ui, int hold, int which)
+static int copy_group(struct ui_ctx *ui, int hold, int alt, int which)
 {
     struct preset_controls *c = &ui->rig->preset.controls;
     const struct preset_controls *g = &ui->rig->global;
     int at = -1;
     for (int i = 0; i < g->count; i++) {
-        if (!in_group(&g->c[i], hold))
+        if (!in_group(&g->c[i], hold, alt))
             continue;
         struct control l = g->c[i];
         l.modes = (uint8_t)key_modes();
@@ -171,11 +234,6 @@ static int copy_group(struct ui_ctx *ui, int hold, int which)
             at = c->count - 1;
     }
     return at;
-}
-
-static int row_add(void)
-{
-    return s.first + s.nlinks;
 }
 
 static void edited(struct ui_ctx *ui)
@@ -219,25 +277,41 @@ static void knob(struct ui_ctx *ui, int row, int d)
     } else if (row == R_COLOUR && s.key < CK_KEYS) {
         c->colour[s.key] = (uint8_t)(((c->colour[s.key] + d) % 8 + 8) % 8);
         edited(ui);
+    } else if (row == R_MODE && s.key < CK_KEYS) {
+        /* the global table: LIVRE, ALTERNADO; a preset: GLOBAL (-1), LIVRE, ALTERNADO */
+        int lo = s.global ? 0 : -1, n = 2 - lo;
+        int v = control_keymode(c, s.key, s.mode, s.global) - lo;
+        v = ((v + d) % n + n) % n + lo;
+        control_set_keymode(c, s.key, s.mode, v);
+        ui->rig->alt_keys &= (uint8_t)~(1u << s.key);   /* a new mode starts on the first function */
+        int had = s.alternate;
+        collect(ui);
+        int off = 0;                                    /* its links that do nothing in ALTERNADO */
+        for (int k = 0; s.alternate && !had && k < s.npri; k++)
+            off += !s.from_global[k] && c->c[s.links[k]].when != CW_PRESS;
+        if (off)
+            ui_toast(T(MSG_CTL_PRESS_ONLY_NOTE));
+        edited(ui);
     }
 }
 
 /* a new link that does nothing yet: the destination screen gives it one, or drops it. On a preset whose press
    group is the global one, that group is copied in first (the new link joins it). */
-static void add_link(struct ui_ctx *ui)
+static void add_link(struct ui_ctx *ui, int alt)
 {
-    if (!s.global && control_from_global(ui->rig, s.key, s.key >= CK_TOE ? CM_ALL : s.mode, 0)) {
-        copy_group(ui, 0, -1);
+    if (!s.global && control_from_global(ui->rig, s.key, s.key >= CK_TOE ? CM_ALL : s.mode, 0, alt)) {
+        copy_group(ui, 0, alt, -1);
         edited(ui);
     }
     struct control l = { .key = (uint8_t)s.key, .modes = (uint8_t)key_modes(),
-                         .when = CW_PRESS, .action = CA_FN, .slot = -1, .arg = FSF_NONE };
+                         .when = CW_PRESS, .action = CA_FN, .slot = -1, .arg = FSF_NONE,
+                         .flags = (uint8_t)(alt ? CF_ALT : 0) };
     if (preset_control_add(table(ui), &l) != 0) {
         ui_toast(T(MSG_COMMON_TABLE_FULL));
         return;
     }
     collect(ui);
-    s.list.sel = s.first + s.nlinks - 1;
+    s.list.sel = alt ? row_add_alt() - 1 : row_add() - 1;
     ui_target(table(ui)->count - 1, 1);
 }
 
@@ -248,7 +322,7 @@ static void remove_link(struct ui_ctx *ui, int row)
         const struct control *g = row_control(ui, row);
         struct control none = { .key = (uint8_t)s.key, .modes = (uint8_t)key_modes(),
                                 .when = (uint8_t)(g->when == CW_HOLD ? CW_HOLD : CW_PRESS), .action = CA_NOTHING,
-                                .slot = -1 };
+                                .slot = -1, .flags = (uint8_t)(row_alt(row) ? CF_ALT : 0) };
         if (preset_control_add(c, &none) != 0) {
             ui_toast(T(MSG_COMMON_TABLE_FULL));
             return;
@@ -297,9 +371,11 @@ static void activate(struct ui_ctx *ui, int row)
         if (s.key < CK_KEYS)
             ui_name_key(s.key);
     } else if (row == row_add()) {
-        add_link(ui);
+        add_link(ui, 0);
+    } else if (row == row_add_alt()) {
+        add_link(ui, 1);
     } else if (row_global(row)) {               /* made the preset's own (with the rest of its group) */
-        int i = copy_group(ui, row_control(ui, row)->when == CW_HOLD, s.links[row - s.first]);
+        int i = copy_group(ui, row_control(ui, row)->when == CW_HOLD, row_alt(row), s.links[link_at(row)]);
         if (i >= 0) {
             ui_toast(T(MSG_CTL_COPIED));
             edited(ui);
@@ -379,7 +455,16 @@ static void value_text(void *ctx, int row, char *out, unsigned size)
                                      c->label[s.key][0] ? c->label[s.key] : T(MSG_CTL_AUTOMATIC));
     } else if (row == R_COLOUR) {
         lv_snprintf(out, size, "%s", s.key >= CK_KEYS ? "-" : T(colour_names[c->colour[s.key] & 7]));
-    } else if (row == row_add()) {
+    } else if (row == R_MODE) {
+        int v = s.key < CK_KEYS ? control_keymode(c, s.key, s.mode, s.global) : 0;
+        const char *name = T(s.alternate ? MSG_CTL_MODE_ALT : MSG_CTL_MODE_FREE);
+        if (s.key >= CK_KEYS)
+            lv_snprintf(out, size, "-");
+        else if (v < 0)
+            lv_snprintf(out, size, T(MSG_CTL_MODE_GLOBAL), name);
+        else
+            lv_snprintf(out, size, "%s", name);
+    } else if (row == row_add() || row == row_add_alt()) {
         lv_snprintf(out, size, "%s", T(MSG_COMMON_MENU_ARROW));
     } else if (row_control(ui, row)) {
         ui_link_text(ui, row_control(ui, row), out, size);
@@ -441,9 +526,9 @@ static void enter(struct ui_ctx *ui)
     if (!key_ok(s.mode, s.key))
         s.key = 0;
     collect(ui);
-    for (int k = 0; k < s.nlinks; k++)
-        if (s.links[k] == ui->controls_link)
-            s.list.sel = s.first + k;
+    for (int r = s.first; r <= last_row(); r++)
+        if (link_at(r) >= 0 && !s.from_global[link_at(r)] && s.links[link_at(r)] == ui->controls_link)
+            s.list.sel = r;
     ui->controls_key = -1;
     ui->controls_mode = 0;
     ui->controls_link = -1;
@@ -464,7 +549,7 @@ static void refresh(struct ui_ctx *ui)
     top_bar_sub(title);
     collect(ui);
     struct row_list *l = &s.list;
-    int n = row_add() + 1;
+    int n = last_row() + 1;
     for (int r = n; r < ROW_LIST_MAX; r++)
         lv_obj_add_flag(l->rows[r], LV_OBJ_FLAG_HIDDEN);
     l->count = n;
@@ -474,11 +559,29 @@ static void refresh(struct ui_ctx *ui)
     lv_snprintf(s.titles[R_KEY], sizeof s.titles[0], "%s", T(MSG_CTL_ROW_KEY));
     lv_snprintf(s.titles[R_NAME], sizeof s.titles[0], "%s", T(MSG_CTL_ROW_NAME));
     lv_snprintf(s.titles[R_COLOUR], sizeof s.titles[0], "%s", T(MSG_CTL_ROW_COLOUR));
-    for (int k = 0; k < s.nlinks; k++)
-        lv_snprintf(s.titles[s.first + k], sizeof s.titles[0], "%s%s", s.from_global[k] ? T(MSG_CTL_ROW_GLOBAL) : "",
-                    pedal() ? "PEDAL" : CK_IS_MIDI(s.key) ? "MIDI" :
-                    s.key == CK_TOE ? T(MSG_COMMON_WHEN_PRESS) : when_text(row_control(ui, s.first + k)->when));
-    lv_snprintf(s.titles[row_add()], sizeof s.titles[0], "%s", T(MSG_COMMON_NEW_LINK));
+    lv_snprintf(s.titles[R_MODE], sizeof s.titles[0], "%s", T(MSG_CTL_ROW_MODE));
+    for (int r = s.first; r <= last_row(); r++) {
+        int k = link_at(r);
+        if (k < 0)
+            continue;
+        const struct control *l = row_control(ui, r);
+        char fn[24] = "", when[32];
+        if (s.alternate)
+            lv_snprintf(fn, sizeof fn, T(MSG_CTL_FN_PREFIX), k >= s.npri ? 2 : 1);
+        if (s.alternate && l->when != CW_PRESS)         /* does nothing in ALTERNADO */
+            lv_snprintf(when, sizeof when, T(MSG_CTL_WHEN_OFF), when_text(l->when));
+        else
+            lv_snprintf(when, sizeof when, "%s", pedal() ? "PEDAL" : CK_IS_MIDI(s.key) ? "MIDI" :
+                                                 s.key == CK_TOE ? T(MSG_COMMON_WHEN_PRESS) : when_text(l->when));
+        lv_snprintf(s.titles[r], sizeof s.titles[0], "%s%s%s", fn, s.from_global[k] ? T(MSG_CTL_ROW_GLOBAL) : "",
+                    when);
+    }
+    if (s.alternate) {
+        lv_snprintf(s.titles[row_add()], sizeof s.titles[0], T(MSG_CTL_FN_NEW), 1);
+        lv_snprintf(s.titles[row_add_alt()], sizeof s.titles[0], T(MSG_CTL_FN_NEW), 2);
+    } else {
+        lv_snprintf(s.titles[row_add()], sizeof s.titles[0], "%s", T(MSG_COMMON_NEW_LINK));
+    }
     for (int r = 0; r < n; r++)
         row_list_title(l, r, s.titles[r]);
     row_list_refresh(l, value_text, ui);

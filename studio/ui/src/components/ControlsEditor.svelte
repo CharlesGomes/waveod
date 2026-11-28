@@ -19,11 +19,15 @@
   const l = $derived(ctl.link);
   const cur = $derived(l ? C.current(l, ctl.blocks) : ['', '']);
   const items = $derived(cur[0] ? ctl.choicesOf(cur[0]) : []);
-  const when = $derived(l ? C.whenChoice(l) : null);
+  const when = $derived(l ? C.whenChoice(l, ctl.alternate) : null);
   const prm = $derived(l && l.action === C.PARAM ? C.linkParam(l, ctl.blocks) : undefined);
   const [lo, hi] = $derived(C.ends(key));
   const used = $derived(ctl.table.links.filter((x) => !C.unset(x)).length);
   const isFs = $derived(key < C.FOOTSWITCH_KEYS);
+  /** the footswitch is ALTERNATE here: two functions (two lists), press links only */
+  const alt = $derived(isFs && ctl.alternate);
+  /** the global table's mode for the key, named (a preset's "Global" choice) */
+  const globalMode = $derived(ctl.glob && C.keyMode(ctl.glob, key, ctl.mode, true) === 1 ? t('ctl.mode_alt') : t('ctl.mode_free'));
   const where = $derived(C.everyMode(key) ? t('ctl.all_modes') : t('ctl.in_mode', { mode: C.modeName(ctl.mode).toLowerCase() }));
   const alsoModes = (x: CtlLink) =>
     C.everyMode(x.key) ? [] : C.MODES.filter((m) => x.modes & m.mode && m.mode !== ctl.mode).map((m) => m.name);
@@ -120,6 +124,7 @@
               {/if}
               <span class="kn">{fsName(k)}</span>
               {#if k < C.FOOTSWITCH_KEYS && ctl.table.label[k]}<span class="card">{ctl.table.label[k]}</span>{/if}
+              {#if ctl.alternateKey(k)}<span class="card" title={t('ctl.mode_title')}>{t('ctl.two_functions')}</span>{/if}
               <span class="what" class:g={s.global} title={s.global ? t('ctl.from_global') : ''}>
                 {s.silenced ? t('ctl.nothing_short') : s.text}{#if s.global}<em>G</em>{/if}{#if s.more}<b>+{s.more}</b>{/if}
               </span>
@@ -150,6 +155,14 @@
                   {#each C.colourNames() as c, n (n)}<option value={n}>{c}</option>{/each}
                 </select>
               </span>
+            </label>
+            <label class="field" title={t('ctl.mode_title')}>
+              <span>{t('ctl.key_mode')}</span>
+              <select value={ctl.keyMode} onchange={(e) => ctl.setKeyMode(Number(e.currentTarget.value))}>
+                {#if !ctl.isGlobal}<option value={-1}>{t('ctl.mode_global', { mode: globalMode })}</option>{/if}
+                <option value={0}>{t('ctl.mode_free')}</option>
+                <option value={1}>{t('ctl.mode_alt')}</option>
+              </select>
             </label>
           {/if}
         </div>
@@ -186,14 +199,37 @@
           </div>
         {/if}
 
+        {#if alt}
+          <h3 class="fnhead">{t('ctl.fn_title', { n: 1 })} <span>{t('ctl.fn_sub')}</span></h3>
+        {/if}
+        {@render linkList(false)}
+        <button class="add" onclick={() => ctl.add()} disabled={used >= C.CONTROL_MAX || (C.isMod(key) && !ctl.blocks.length)}>
+          <Icon name="plus" size={15} stroke={2.3} /> {t('ctl.new_link')}
+        </button>
+
+        {#if alt}
+          <div class="altsec">
+            <h3 class="fnhead">{t('ctl.fn_title', { n: 2 })}</h3>
+            {@render linkList(true)}
+            <button class="add" onclick={() => ctl.add(true)} disabled={used >= C.CONTROL_MAX}>
+              <Icon name="plus" size={15} stroke={2.3} /> {t('ctl.new_link')}
+            </button>
+          </div>
+        {/if}
+
+        {#snippet linkList(second: boolean)}
         <ul class="links">
-          {#each ctl.own as i (i)}
+          {#each ctl.ownOf(second) as i (i)}
             {@const x = ctl.table.links[i]}
             {@const w = C.whenText(x)}
             {@const also = alsoModes(x)}
             <li class:sel={ctl.sel === i}>
               <button class="lk" onclick={() => ctl.select(i)}>
-                {#if w}<span class="pill" class:hot={x.when !== C.PRESS}>{w}</span>{/if}
+                {#if w}
+                  {@const off = !C.acts(x, alt)}
+                  <span class="pill" class:hot={x.when !== C.PRESS && !off} class:off
+                        title={off ? t('ctl.press_only_title') : undefined}>{w}</span>
+                {/if}
                 <span class="lt" class:unset={C.unset(x)}>{C.linkText(x, ctl.blocks, ctl.scenes)}</span>
                 {#if also.length && w}<span class="also" title={t('ctl.also_title')}>{t('ctl.also', { modes: also.join(', ') })}</span>{/if}
               </button>
@@ -202,7 +238,7 @@
               </button>
             </li>
           {/each}
-          {#each ctl.inherited as gi (`g${gi}`)}
+          {#each ctl.inheritedOf(second) as gi (`g${gi}`)}
             {@const x = ctl.glob!.links[gi]}
             {@const w = C.whenText(x)}
             <li class="glob">
@@ -215,13 +251,11 @@
               <button class="mini" onclick={() => ctl.nothing(gi)} title={t('ctl.no_globals_title')}>{t('ctl.no_globals')}</button>
             </li>
           {/each}
-          {#if !ctl.own.length && !ctl.inherited.length}
-            <li class="none">{t(C.isMod(key) && ctl.mod?.type === 'off' ? 'ctl.mod_is_off' : 'ctl.no_links')}</li>
+          {#if !ctl.ownOf(second).length && !ctl.inheritedOf(second).length}
+            <li class="none">{t(second ? 'ctl.fn_empty' : C.isMod(key) && ctl.mod?.type === 'off' ? 'ctl.mod_is_off' : 'ctl.no_links')}</li>
           {/if}
         </ul>
-        <button class="add" onclick={() => ctl.add()} disabled={used >= C.CONTROL_MAX || (C.isMod(key) && !ctl.blocks.length)}>
-          <Icon name="plus" size={15} stroke={2.3} /> {t('ctl.new_link')}
-        </button>
+        {/snippet}
 
         {#if l}
           <div class="editor" aria-label={t('ctl.picked')}>
@@ -423,6 +457,7 @@
     font: 600 11.5px/1 var(--f-display); letter-spacing: 0.06em; color: var(--label); border: 1px solid var(--border-off);
   }
   .pill.hot { color: var(--accent); border-color: #5a4114; }
+  .pill.off { color: var(--off); text-decoration: line-through; }
   .pill.g { color: var(--off); }
   .rm { display: grid; place-items: center; width: 30px; height: 30px; border-radius: var(--r-sm); color: var(--off); }
   .rm:hover { background: var(--raised); color: var(--error); }
@@ -437,6 +472,12 @@
   }
   .add:hover:not(:disabled) { background: var(--raised); }
   .add:disabled { opacity: 0.45; cursor: default; }
+  /* a footswitch's two functions: the primary links, then the alternate ones under a rule */
+  .fnhead {
+    margin: 18px 0 0; font: 600 11.5px var(--f-display); letter-spacing: 0.1em; text-transform: uppercase; color: var(--label);
+  }
+  .fnhead span { margin-left: 8px; font: 500 12.5px var(--f-body); letter-spacing: 0; text-transform: none; color: var(--off); }
+  .altsec { margin-top: 22px; border-top: 1px solid var(--border-off); }
 
   .editor {
     margin-top: 18px; padding: 16px 18px; border-radius: var(--r-md); background: var(--raised);

@@ -2,6 +2,22 @@
 
 waveod's versions (semantic versioning, see [docs/releasing.md](docs/releasing.md)).
 
+## v0.2.1
+
+- Expression pedals answer at once: a parameter on a pedal follows it within about 20 ms (it was 100 to 170 ms,
+  and up to half a second to settle), and a pedal at rest no longer makes it tremble. A calibrated pedal reaches
+  both ends of its links exactly (the first and last 2 % of its travel are the heel and the toe).
+- The Wahs (Voks, Cry, Bass, Rack) and the Volume follow their knobs over their whole range in 20 ms: the
+  original's glide took 227 ms (the Wahs) and 113 ms (the Volume), which a rocked pedal outruns. The rest of these
+  blocks is still the original's bit for bit.
+- Protocol 15: the controls' answer carries the pots as the pedal reads them (MASTER, EXP 1, EXP 2).
+- Footswitch modes: each footswitch is LIVRE (its links as before) or ALTERNADO (two functions: hold it 2 s to
+  switch, TAP on D's second function, say), per footswitch mode, in the global table or a preset. An ALTERNADO key
+  has press links only (its long press and momentary links are kept for LIVRE), and the function it plays stays
+  across presets. The MODO row on the key's links screen, the Modo field in the Studio.
+- A footswitch acts as it is stepped on when nothing can come of holding it (LIVRE, no long press, in no pair with
+  links), 180 ms after when it is in a pair; before, every press waited for the footswitch to be let go.
+
 ## v0.2.0
 
 - Synth (FX › Synth): the guitar as a monophonic synthesizer, from its pitch and envelope: twelve waveforms, a

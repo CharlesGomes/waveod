@@ -18,6 +18,12 @@ export const PRESS = 0, HOLD = 1, MOMENT = 2;
 export const NONE = 0, FN = 1, BLOCK = 2, PARAM = 3, SCENE_ACT = 4, MIDI = 5, NOTHING = 6;
 export const LINEAR = 0, SLOW = 1, FAST = 2;
 export const CF_ORDER = 1, CF_PC = 2;
+/** an ALTERNATE footswitch's second function (A-D, BANK -/+): its links play instead of the others once the key is
+ *  held 2 s on the pedal, until it is held 2 s again; a FREE key keeps them but they do nothing */
+export const CF_ALT = 4;
+/** CtlTable.keymode[key] (fw/preset_format.h): the mode's bit = ALTERNATE in that footswitch mode, clear = FREE;
+ *  KM_SET(mode) = a preset sets it (else the global table's counts) */
+export const KM_SET = (mode: number) => mode << 4;
 export const SCENE_NEXT = 0xfe, SCENE_PREV = 0xfd;
 export const SCENE_COUNT = 4, CONTROL_MAX = 48, LABEL_LEN = 8, KNOBS = 15;
 
@@ -74,34 +80,77 @@ export function link(key: number, modes: number, when: number, action: number, s
 }
 export const copyLink = (l: CtlLink): CtlLink => ({ ...l });
 export const copyTable = (t: CtlTable): CtlTable =>
-  ({ links: t.links.map(copyLink), colour: [...t.colour], label: [...t.label] });
+  ({ links: t.links.map(copyLink), colour: [...t.colour], label: [...t.label], keymode: keymodes(t) });
+/** the table's keys' modes, six of them (a table from before them: every key FREE) */
+export const keymodes = (t: CtlTable) => Array.from({ length: FOOTSWITCH_KEYS }, (_, k) => (t.keymode?.[k] ?? 0) & 0x77);
 
 // ---------------------------------------------------------------------- queries
-/** table indexes of key's links in `mode` (every mode for the keys that have no modes) */
-export function linksOf(t: CtlTable, key: number, mode: number): number[] {
+/** the keys that may be ALTERNATE (two functions, CF_ALT): the footswitches */
+export const hasFunctions = (key: number) => key >= 0 && key < FOOTSWITCH_KEYS;
+/** a link of the key's second function (alt) or of its first one (the other keys have the first one only) */
+const inFunction = (l: CtlLink, alt: boolean) => !!(l.flags & CF_ALT) === (alt && hasFunctions(l.key));
+
+/** a key's mode in table t: 1 ALTERNATE, 0 FREE, -1 the global table's (a preset that did not set it; isGlobal: t
+ *  is the global table, never -1) */
+export function keyMode(t: CtlTable, key: number, mode: number, isGlobal: boolean): number {
+  if (!hasFunctions(key)) return 0;
+  const m = t.keymode?.[key] ?? 0;
+  if (!isGlobal && !(m & KM_SET(mode))) return -1;
+  return m & mode ? 1 : 0;
+}
+
+export function setKeyMode(t: CtlTable, key: number, mode: number, value: number) {
+  if (!hasFunctions(key)) return;
+  t.keymode = keymodes(t);
+  let m = t.keymode[key] & ~(mode | KM_SET(mode));
+  if (value >= 0) m |= KM_SET(mode) | (value ? mode : 0);
+  t.keymode[key] = m;
+}
+
+/** the key is ALTERNATE in `mode` as the pedal plays table t (glob: the global table, null when t is it): two
+ *  functions, only press links act */
+export function alternate(t: CtlTable, glob: CtlTable | null, key: number, mode: number): boolean {
+  const v = keyMode(t, key, mode, !glob);
+  return (v < 0 ? (glob ? keyMode(glob, key, mode, true) : 0) : v) === 1;
+}
+
+/** a link that does something in its key's mode (alternate: an ALTERNATE key's, whose long press and while-down
+ *  links do nothing) */
+export const acts = (l: CtlLink, alternated: boolean) => !alternated || l.when === PRESS;
+
+/** table indexes of key's links in `mode` (every mode for the keys that have no modes), of its first function
+ *  or (alt) its second one */
+export function linksOf(t: CtlTable, key: number, mode: number, alt = false): number[] {
   const out: number[] = [];
-  t.links.forEach((l, i) => { if (l.key === key && (everyMode(key) || l.modes & mode)) out.push(i); });
+  t.links.forEach((l, i) => {
+    if (l.key === key && (everyMode(key) || l.modes & mode) && inFunction(l, alt)) out.push(i);
+  });
   return out;
 }
 export const midiKeys = (t: CtlTable) => [...new Set(t.links.filter((l) => isMidi(l.key)).map((l) => l.key))].sort((a, b) => a - b);
 
-/** a key's group in `mode`: the press (and while down) links, or the long press ones */
-export const group = (t: CtlTable, key: number, mode: number, hold: boolean) =>
-  linksOf(t, key, mode).filter((i) => (t.links[i].when === HOLD) === hold);
+/** a key's group in `mode` (the links that act, model/control.c): a FREE key's press (and while down) links, or
+ *  its long press ones; an ALTERNATE key's (alternated) press links, none for the long press */
+export const group = (t: CtlTable, key: number, mode: number, hold: boolean, alt = false, alternated = false) =>
+  linksOf(t, key, mode, alt).filter((i) =>
+    alternated ? !hold && t.links[i].when === PRESS : (t.links[i].when === HOLD) === hold);
 
 /** indexes in the global table of key's links that run in a preset with `t`: the groups it has no link in */
-export function inherited(t: CtlTable, glob: CtlTable | null, key: number, mode: number): number[] {
+export function inherited(t: CtlTable, glob: CtlTable | null, key: number, mode: number, alt = false,
+                          alternated = false): number[] {
   if (!glob) return [];
   const out: number[] = [];
-  for (const hold of [false, true]) if (!group(t, key, mode, hold).length) out.push(...group(glob, key, mode, hold));
+  for (const hold of [false, true])
+    if (!group(t, key, mode, hold, alt, alternated).length) out.push(...group(glob, key, mode, hold, alt, alternated));
   return out;
 }
 
-/** [link, fromGlobal] key does in `mode` (NOTHING links left out) */
-export function runs(t: CtlTable, glob: CtlTable | null, key: number, mode: number): [CtlLink, boolean][] {
-  const out: [CtlLink, boolean][] = linksOf(t, key, mode).map((i) => [t.links[i], false]);
-  for (const i of inherited(t, glob, key, mode)) out.push([glob!.links[i], true]);
-  return out.filter(([l]) => l.action !== NOTHING);
+/** [link, fromGlobal] key does in `mode` (NOTHING links and those that do nothing left out) */
+export function runs(t: CtlTable, glob: CtlTable | null, key: number, mode: number, alt = false,
+                     alternated = false): [CtlLink, boolean][] {
+  const out: [CtlLink, boolean][] = linksOf(t, key, mode, alt).map((i) => [t.links[i], false]);
+  for (const i of inherited(t, glob, key, mode, alt, alternated)) out.push([glob!.links[i], true]);
+  return out.filter(([l]) => l.action !== NOTHING && acts(l, alternated));
 }
 
 // ---------------------------------------------------------------------- changes (in place)
@@ -152,7 +201,8 @@ export function removeAlike(t: CtlTable, i: number): number {
 export const REMOVE_CHOICE = 'none';
 
 /** a link that does nothing yet (the pedal's + NOVA LIGAÇÃO): the editor gives it a destination */
-export const newLink = (key: number, mode: number) => link(key, everyMode(key) ? ALL : mode, PRESS, FN, -1, 0);
+export const newLink = (key: number, mode: number, alt = false) =>
+  ({ ...link(key, everyMode(key) ? ALL : mode, PRESS, FN, -1, 0), flags: alt && hasFunctions(key) ? CF_ALT : 0 });
 /** a link still without a destination (left out when the table is written) */
 export const unset = (l: CtlLink) => l.action === FN && l.arg === 0;
 
@@ -197,13 +247,13 @@ export function setMidi(l: CtlLink, program: boolean) {
   const channel = l.action === MIDI ? l.slot & 15 : 0;
   l.action = MIDI; l.slot = channel;
   l.arg = program ? 0 : isMidi(l.key) ? l.key - MIDI_KEY : 80;
-  l.flags = program ? CF_PC : 0;
+  l.flags = (l.flags & CF_ALT) | (program ? CF_PC : 0);
   l.off = 0; l.on = 127;
 }
 
 /** a block, scene or function link */
 export function setSimple(l: CtlLink, action: number, slot: number, arg: number) {
-  l.action = action; l.slot = action === BLOCK ? slot : -1; l.arg = arg; l.flags = 0;
+  l.action = action; l.slot = action === BLOCK ? slot : -1; l.arg = arg; l.flags &= CF_ALT;
 }
 
 // ---------------------------------------------------------------------- text (the pedal's words)
@@ -324,12 +374,12 @@ export function current(l: CtlLink, blocks: CtlBlock[]): [string, string] {
 }
 
 /** the when (footswitch) or curve (pedal, MIDI, modulator) choice of a link: [which, names, value] or null */
-export function whenChoice(l: CtlLink): ['curve' | 'when', string[], number] | null {
+export function whenChoice(l: CtlLink, alternated = false): ['curve' | 'when', string[], number] | null {
   if (sweeps(l.key)) {
     if (l.action === PARAM || (l.action === MIDI && !isPc(l))) return ['curve', curveNames(), l.curve % 3];
     return null;
   }
-  if (l.key === TOE) return null;
+  if (l.key === TOE || alternated || l.flags & CF_ALT) return null;   // an ALTERNATE key: press links only
   return ['when', whenNames(), l.when % 3];
 }
 

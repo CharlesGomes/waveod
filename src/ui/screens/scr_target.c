@@ -118,14 +118,29 @@ static void edited(struct ui_ctx *ui)
     ui_ctl_edited(ui);
 }
 
+/* a link of an ALTERNATE footswitch (in every footswitch mode it is in), or of its second function: press links
+   only (model/control.h) */
+static int press_only(struct ui_ctx *ui)
+{
+    const struct control *l = link(ui);
+    if (l->key >= CK_KEYS)
+        return 0;
+    if (l->flags & CF_ALT)
+        return 1;
+    for (int m = CM_PRESET; m <= CM_SCENE; m <<= 1)
+        if ((l->modes & m) && !control_edit_alternate(ui->rig, ui_ctl_table(ui), l->key, m))
+            return 0;
+    return 1;
+}
+
 /* the when / curve column: a footswitch's press kinds, the curves of a pedal's or a MIDI CC's parameter or CC out;
-   none for the toe switch and the rest of a pedal's or a MIDI CC's links */
+   none for the toe switch, an ALTERNATE footswitch and the rest of a pedal's or a MIDI CC's links */
 static int when_count(struct ui_ctx *ui)
 {
     const struct control *l = link(ui);
     if (sweeps(ui))
         return l->action == CA_PARAM || (midi_out(ui) && !midi_pc(ui)) ? CC_COUNT : 0;
-    return l->key == CK_TOE ? 0 : 3;
+    return l->key == CK_TOE || press_only(ui) ? 0 : 3;
 }
 
 static int when_value(struct ui_ctx *ui)
@@ -294,7 +309,7 @@ static void take(struct ui_ctx *ui)
         l->action = it->action;
         l->slot = (int8_t)(it->action == CA_BLOCK ? slot : -1);
         l->arg = it->arg;
-        l->flags = 0;
+        l->flags &= CF_ALT;                 /* still the key's second function's when it was */
     }
     if (when_count(ui) && when_value(ui) >= when_count(ui)) {
         l->when = CW_PRESS;

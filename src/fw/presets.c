@@ -122,7 +122,7 @@ void presets_global_controls(struct preset_controls *out)
 int presets_store_global_controls(const struct preset_controls *c)
 {
     static struct preset_controls g SDRAM_BSS;
-    static uint8_t buf[3 + CONTROL_MAX * 16 + CK_KEYS * (2 + CONTROL_LABEL) + 1] SDRAM_BSS;
+    static uint8_t buf[3 + CONTROL_MAX * 16 + CK_KEYS * (3 + CONTROL_LABEL) + 1] SDRAM_BSS;
     g = *c;
     for (int i = g.count - 1; i >= 0; i--)
         if (!preset_control_global_ok(&g.c[i]))

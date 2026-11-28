@@ -12,6 +12,8 @@ static struct {
     int32_t enc_rest[ENC_COUNT];        /* counts not yet worth a detent */
     uint32_t enc_time[ENC_COUNT];
     float pot[POT_COUNT];
+    uint16_t pot_raw[POT_COUNT];        /* the last readings, the computer's laid over (protocol 15) */
+    uint16_t pot_phys[POT_COUNT];       /* ... the pedal's own */
     int primed;
 } in;
 
@@ -19,12 +21,16 @@ void input_init(void)
 {
     struct controls_raw raw;
     controls_read(&raw);
+    for (int i = 0; i < POT_COUNT; i++)
+        in.pot_phys[i] = raw.pot[i];
     remote_apply(&raw);
     in.buttons = raw.buttons;
     for (int i = 0; i < ENC_COUNT; i++)
         in.enc_last[i] = raw.enc[i];
-    for (int i = 0; i < POT_COUNT; i++)
+    for (int i = 0; i < POT_COUNT; i++) {
         in.pot[i] = raw.pot[i] / 4095.0f;
+        in.pot_raw[i] = raw.pot[i];
+    }
     in.primed = 1;
 }
 
@@ -46,6 +52,8 @@ int input_poll(struct input_event *ev, int max)
         input_init();
     struct controls_raw raw;
     controls_read(&raw);
+    for (int i = 0; i < POT_COUNT; i++)
+        in.pot_phys[i] = raw.pot[i];
     remote_apply(&raw);
     uint32_t now = time_ms();
     int n = 0;
@@ -81,12 +89,21 @@ int input_poll(struct input_event *ev, int max)
         n = push(ev, n, max, IN_TURN, e, (int16_t)detents, (int16_t)(detents * mult));
     }
 
-    for (int i = 0; i < POT_COUNT; i++)
+    for (int i = 0; i < POT_COUNT; i++) {
         in.pot[i] += (raw.pot[i] / 4095.0f - in.pot[i]) * 0.3f;
+        in.pot_raw[i] = raw.pot[i];
+    }
     return n;
 }
 
 float input_pot(int pot)
 {
     return pot >= 0 && pot < POT_COUNT ? in.pot[pot] : 0.0f;
+}
+
+int input_pot_raw(int pot, int physical)
+{
+    if (pot < 0 || pot >= POT_COUNT)
+        return 0;
+    return physical ? in.pot_phys[pot] : in.pot_raw[pot];
 }

@@ -79,7 +79,8 @@ static void text_chunk(struct writer *w, int tag, const char *s, unsigned max)
 
 static int controls_equal(const struct preset_controls *a, const struct preset_controls *b)
 {
-    if (a->count != b->count || memcmp(a->colour, b->colour, sizeof a->colour) != 0)
+    if (a->count != b->count || memcmp(a->colour, b->colour, sizeof a->colour) != 0 ||
+        memcmp(a->keymode, b->keymode, sizeof a->keymode) != 0)
         return 0;
     for (int k = 0; k < CK_KEYS; k++)
         if (strcmp(a->label[k], b->label[k]) != 0)
@@ -95,7 +96,11 @@ static int controls_equal(const struct preset_controls *a, const struct preset_c
 }
 
 /* count, then {key, modes, when, action, slot, arg[, curve, flags for a pedal, a MIDI key or a MIDI out link][, f32
-   off, f32 on for a parameter or MIDI out link]} per link, then {colour, label length, label} per key */
+   off, f32 on for a parameter or MIDI out link]} per link, then {colour, label length, label} per key, then the
+   keys' modes (keymode, one byte per key; firmware from before them stops at the labels: every key FREE). An
+   alternate function's link (CF_ALT) has when + WHEN_ALT: firmware from before it drops such a link (its when is
+   out of range), so the key keeps its first function there. */
+#define WHEN_ALT 0x80
 static void encode_controls(struct writer *w, const struct preset_controls *c)
 {
     unsigned b = open_chunk(w, T_CONTROLS);
@@ -104,7 +109,7 @@ static void encode_controls(struct writer *w, const struct preset_controls *c)
         const struct control *l = &c->c[i];
         put8(w, l->key);
         put8(w, l->modes);
-        put8(w, l->when);
+        put8(w, (uint8_t)(l->when | (l->key < CK_KEYS && (l->flags & CF_ALT) ? WHEN_ALT : 0)));
         put8(w, l->action);
         put8(w, l->slot);
         put8(w, l->arg);
@@ -125,6 +130,8 @@ static void encode_controls(struct writer *w, const struct preset_controls *c)
         put8(w, (int)len);
         put(w, c->label[k], len);
     }
+    for (int k = 0; k < CK_KEYS; k++)
+        put8(w, c->keymode[k]);
     close_chunk(w, b);
 }
 
@@ -351,8 +358,9 @@ static int decode_controls(const uint8_t *b, unsigned n, struct preset_controls 
     for (unsigned i = 0; i < count; i++) {
         if (at + 6 > n)
             return 0;
-        struct control l = { .key = b[at], .modes = b[at + 1], .when = b[at + 2], .action = b[at + 3],
-                             .slot = (int8_t)b[at + 4], .arg = b[at + 5] };
+        struct control l = { .key = b[at], .modes = b[at + 1], .when = (uint8_t)(b[at + 2] & ~WHEN_ALT),
+                             .action = b[at + 3], .slot = (int8_t)b[at + 4], .arg = b[at + 5] };
+        int alt = (b[at + 2] & WHEN_ALT) && l.key < CK_KEYS;
         at += 6;
         if (CK_SWEEPS(l.key) || l.action == CA_MIDI) {
             if (at + 2 > n)
@@ -368,6 +376,7 @@ static int decode_controls(const uint8_t *b, unsigned n, struct preset_controls 
             l.on = rdf32(b + at + 4);
             at += 8;
         }
+        l.flags = (uint8_t)((l.flags & ~CF_ALT) | (alt ? CF_ALT : 0));
         int midi_ok = l.action == CA_MIDI && l.slot >= 0 && l.slot < 16 && l.arg < 128 && l.off >= 0.0f &&
                       l.off <= 127.0f && l.on >= 0.0f && l.on <= 127.0f;
         if (CK_VALID(l.key) && l.action > CA_NONE && l.action < CA_COUNT && l.when <= CW_MOMENT &&
@@ -384,6 +393,8 @@ static int decode_controls(const uint8_t *b, unsigned n, struct preset_controls 
         copy_text(c->label[k], CONTROL_LABEL, b + at + 2, len);
         at += 2 + len;
     }
+    for (int k = 0; k < CK_KEYS && at < n; k++)
+        c->keymode[k] = (uint8_t)(b[at++] & (CM_ALL | KM_SET(CM_ALL)));
     return 1;
 }
 

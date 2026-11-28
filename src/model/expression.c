@@ -2,12 +2,13 @@
 #include "platform/time.h"
 #include <string.h>
 
-#define POLL_MS     10
+#define POLL_MS     5                       /* the board reads its ADC every 5 ms */
 #define TAN_0_3     0.30933624f             /* tan(0.3) */
 
 void expression_init(struct expression *x)
 {
     memset(x, 0, sizeof *x);
+    x->value[0] = x->value[1] = -1;
     x->pos[0] = x->pos[1] = 1.0f;           /* the original starts with both pedals at the top (FUN_000399F0) */
 }
 
@@ -18,33 +19,55 @@ static float small_atan(float y)
     return y * (1.0f - y2 * (1.0f / 3.0f - y2 * (0.2f - y2 * (1.0f / 7.0f - y2 / 9.0f))));
 }
 
-/* FUN_0001AB10: 1 when the averaged value is worth reporting */
-static int changed(struct expression *x, int n, int raw)
+/* a new reading of pedal n at `now`, ms after the last one: 1 when the value followed moved */
+static int sample(struct expression *x, int n, int raw, uint32_t now, uint32_t ms)
 {
-    x->filtered[n] = (int16_t)((raw + 3 * x->filtered[n]) >> 2);
-    int d = x->filtered[n] - x->reported[n];
-    if (d < 0)
-        d = -d;
-    if (d < 16) {
-        x->drift[n] = 0;
-        return 0;
+    raw = raw < 0 ? 0 : raw > 4095 ? 4095 : raw;
+    if (x->value[n] < 0) {
+        x->last[n] = x->value[n] = (int16_t)raw;
+        x->y[n] = (float)raw;
+        return 1;
     }
-    int before = x->drift[n];
-    if (x->drift[n] < 0xff)
-        x->drift[n]++;
-    if (before <= 20 && d < 64)
+    float m = 0.5f * (float)(raw + x->last[n]), e = m - x->y[n];
+    x->last[n] = (int16_t)raw;
+    if (e > EXP_TRAIL)
+        x->y[n] = m - EXP_TRAIL;
+    else if (e < -EXP_TRAIL)
+        x->y[n] = m + EXP_TRAIL;
+    else
+        x->y[n] += e * (float)ms / (float)(ms + EXP_SETTLE_MS);
+    int v = (int)(x->y[n] + 0.5f), d = v - x->value[n];
+    if (d >= EXP_STEP || d <= -EXP_STEP) {
+        x->settle[n] = 1;
+    } else if (!x->settle[n] || now - x->sent_at[n] < EXP_SETTLE_REPORT_MS) {
         return 0;
-    x->reported[n] = x->filtered[n];
+    } else {
+        x->settle[n] = 0;                   /* at rest: the last few counts, once */
+        if (!d)
+            return 0;
+    }
+    x->value[n] = (int16_t)v;
+    x->sent_at[n] = now;
     return 1;
 }
 
-/* FUN_000200D0 for pedal n with value v (0..255) */
-static void pedal(struct expression *x, struct rig *r, const struct globals *g, int n, int v, control_run_fn run,
-                  void *ctx)
+float expression_position(const struct globals *g, int n, int value)
 {
-    int lo = g->exp_min[n], hi = g->exp_max[n];
+    /* the calibration is in steps of 16 counts: their middles */
+    float lo = (float)g->exp_min[n] * 16.0f + 8.0f, hi = (float)g->exp_max[n] * 16.0f + 8.0f;
+    if (hi <= lo)
+        return 0.0f;
+    float lin = ((float)value - lo) / (hi - lo);
+    lin = (lin - EXP_END_ZONE) / (1.0f - 2.0f * EXP_END_ZONE);
+    return lin < 0.0f ? 0.0f : lin > 1.0f ? 1.0f : lin;
+}
+
+/* FUN_000200D0 for pedal n with value v (12 bit) */
+static void pedal(struct expression *x, struct rig *r, const struct globals *g, int n, int value,
+                  control_run_fn run, void *ctx)
+{
     if (n == 0) {
-        int thr = g->exp_toe[0];
+        int v = value >> 4, thr = g->exp_toe[0], hi = g->exp_max[0];
         if (!x->toe && v > thr) {
             x->toe = 1;
             control_press(r, CK_TOE, CM_ALL, 0, run, ctx);
@@ -52,11 +75,7 @@ static void pedal(struct expression *x, struct rig *r, const struct globals *g, 
             x->toe = 0;
         }
     }
-    if (v > hi)
-        v = hi;
-    if (v < lo)
-        v = lo;
-    float lin = hi > lo ? (float)(v - lo) / (float)(hi - lo) : 0.0f;
+    float lin = expression_position(g, n, value);
     x->pos[n] = n == 0 ? small_atan(TAN_0_3 * lin) / 0.3f : lin;
     rig_exp(r, n == 0 ? r->preset.exp_group : 2, x->pos[n]);
 }
@@ -64,14 +83,14 @@ static void pedal(struct expression *x, struct rig *r, const struct globals *g, 
 int expression_poll(struct expression *x, struct rig *r, const struct globals *g, const int raw[2],
                     control_run_fn run, void *ctx)
 {
-    uint32_t now = time_ms();
-    if (now - x->polled_at < POLL_MS)
+    uint32_t now = time_ms(), ms = now - x->polled_at;
+    if (ms < POLL_MS)
         return 0;
     x->polled_at = now;
     int moved = 0;
     for (int n = 0; n < 2; n++)
-        if (changed(x, n, raw[n]) && (n == 0 || g->exp2_jack == EXP2_PEDAL)) {   /* FUN_000398A2 */
-            pedal(x, r, g, n, x->reported[n] >> 4, run, ctx);
+        if (sample(x, n, raw[n], now, ms > 100 ? 100 : ms) && (n == 0 || g->exp2_jack == EXP2_PEDAL)) {   /* FUN_000398A2 */
+            pedal(x, r, g, n, x->value[n], run, ctx);
             moved = 1;
         }
     return control_exp_tick(r, now) || moved;
@@ -80,21 +99,23 @@ int expression_poll(struct expression *x, struct rig *r, const struct globals *g
 void expression_learn_start(struct expression *x)
 {
     for (int n = 0; n < 2; n++)
-        x->base[n] = (int16_t)(x->filtered[n] >> 4);
+        x->base[n] = (int16_t)(x->value[n] < 0 ? -1 : x->value[n] >> 4);
     x->learn_key = -1;
 }
 
 int expression_learn(struct expression *x, const struct rig *r, const struct globals *g, const int raw[2])
 {
-    uint32_t now = time_ms();
-    if (now - x->polled_at < POLL_MS)
+    uint32_t now = time_ms(), ms = now - x->polled_at;
+    if (ms < POLL_MS)
         return -1;
     x->polled_at = now;
     for (int n = 0; n < 2; n++) {
-        x->filtered[n] = (int16_t)((raw[n] + 3 * x->filtered[n]) >> 2);
+        sample(x, n, raw[n], now, ms > 100 ? 100 : ms);
         if (n == 1 && g->exp2_jack != EXP2_PEDAL)
             continue;
-        int v = x->filtered[n] >> 4, lo = g->exp_min[n], hi = g->exp_max[n];
+        int v = x->value[n] >> 4, lo = g->exp_min[n], hi = g->exp_max[n];
+        if (x->base[n] < 0)                 /* learning started before the first reading */
+            x->base[n] = (int16_t)v;
         if (n == 0) {
             int thr = g->exp_toe[0];
             if (!x->toe && v > thr) {
@@ -125,7 +146,7 @@ int expression_learn(struct expression *x, const struct rig *r, const struct glo
 
 int expression_value(const struct expression *x, int n)
 {
-    return n >= 0 && n < 2 ? x->filtered[n] >> 4 : 0;
+    return n >= 0 && n < 2 && x->value[n] >= 0 ? x->value[n] >> 4 : 0;
 }
 
 /* on a preset load (FUN_00021666 calls FUN_000201D8 without telling the editor) */
