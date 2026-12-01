@@ -23,8 +23,16 @@ int ir_dir_open(struct ir_dir *d)
     return 0;
 }
 
+/*
+ * The factory cabinets are the entries before the first user IR (id 0x0A10nnnn). The original has 61 of them
+ * and 10 Clone entries (count 91); the Lab8 image adds 9 GP-200 cabinets and 10 more Clone entries (count 110),
+ * so "count - 30" would take 10 Clone entries for cabinets. Without a user IR entry: the original's layout.
+ */
 int ir_cab_count(const struct ir_dir *d)
 {
+    for (int i = 0; i < d->count; i++)
+        if ((rd32(d->base + 0x10 + IR_ENTRY_SIZE * (unsigned)i + 4) & 0xFFF00000u) == 0x0A100000u)
+            return i;
     int n = d->count - IR_USER_COUNT - IR_CLONE_COUNT;
     return n > 0 ? n : 0;
 }
@@ -68,9 +76,34 @@ static uint32_t dir_data(const struct ir_dir *d, int i)
     return FLASH_IR_LIBRARY + (uint32_t)rd16(e + 2) * d->block_size;
 }
 
+/*
+ * Lab8's GP-200 cabinets (ids 0x0AF70001..9) have no block in the directory: their 9 IRs (1024 int32 each, the
+ * factory format) are appended to the effect library at +0x270D98, one per 0x1000, in id order (the Lab8 app's
+ * hook at 0x3BC10 returns 0x6F0D98 + (directory index - 61) * 0x1000 with our lab8_fix1). Only read from a
+ * library of exactly the Lab8 size, so another library is never taken for IR data.
+ */
+#define LAB8_LIBRARY_SIZE   0x27F4C8u
+#define LAB8_GP200_IR_OFF   0x270D98u
+#define LAB8_GP200_ID       0x0AF70000u
+#define LAB8_GP200_COUNT    9u
+
+static uint32_t lab8_gp200_data(uint32_t id)
+{
+    uint32_t n = id - LAB8_GP200_ID;
+    if (n < 1 || n > LAB8_GP200_COUNT)
+        return 0;
+    const uint8_t *h = flash_ptr(FLASH_LIBRARY, 0x10);
+    if (!h || rd32(h + 0x0C) != LAB8_LIBRARY_SIZE)
+        return 0;
+    return FLASH_LIBRARY + LAB8_GP200_IR_OFF + (n - 1) * 0x1000u;
+}
+
 uint32_t ir_cab_data(const struct ir_dir *d, int cab)
 {
-    return cab >= 0 && cab < ir_cab_count(d) ? dir_data(d, cab) : 0;
+    if (cab < 0 || cab >= ir_cab_count(d))
+        return 0;
+    uint32_t off = dir_data(d, cab);
+    return off ? off : lab8_gp200_data(rd32(dir_entry(d, cab) + 4));
 }
 
 /*

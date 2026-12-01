@@ -14,7 +14,8 @@ struct stored {
     uint8_t touch_cursor;
     uint8_t scene_mode;                     /* was reserved (0) */
     uint16_t a4;
-    uint8_t cab_original;                   /* added: older records are 6 bytes, read as 0 */
+    uint8_t cab_original;                   /* added: older records are 6 bytes, read as 0. 1 = ORIGINAL, 2 = WAVEOD
+                                               (chosen); 0 = never chosen: the library's default */
     uint8_t spill;                          /* the choice + 1; 0 (older records) = the default */
     uint8_t tuner_strobe;                   /* added: 0 (older records) = the needle */
     uint8_t scene_manual;                   /* added: 0 (older records) = AUTO */
@@ -31,6 +32,14 @@ const uint16_t settings_spill_ms[SETTINGS_SPILL_CHOICES] = { 0, 2000, 5000, 1000
 static const struct settings defaults = { 60, 440, 1, 0, 0, 0, SPILL_DEFAULT, 0, 0, 0, 0, 0 };
 
 #define SAVE_AFTER_MS 2000
+
+/* the Cab / IR engine when none was chosen (settings_set_cab_default) */
+static uint8_t cab_default_original;
+
+void settings_set_cab_default(int original)
+{
+    cab_default_original = original != 0;
+}
 
 static uint8_t touched;
 static uint32_t touched_at;
@@ -49,7 +58,7 @@ static void to_stored(const struct settings *s, struct stored *o)
     o->touch_cursor = s->touch_cursor;
     o->scene_mode = s->scene_mode;
     o->a4 = s->a4;
-    o->cab_original = s->cab_original;
+    o->cab_original = s->cab_original == cab_default_original ? 0 : s->cab_original ? 1 : 2;
     o->spill = s->spill == SPILL_DEFAULT ? 0 : (uint8_t)(s->spill + 1);
     o->tuner_strobe = s->tuner_strobe;
     o->scene_manual = s->scene_manual;
@@ -62,6 +71,7 @@ void settings_load(struct settings *s, const struct preset_source *src)
 {
     struct stored o;
     *s = defaults;
+    s->cab_original = cab_default_original;
     if (settings_record_read(src, &o, sizeof o) < STORED_V1)
         return;
     if (o.brightness >= 10 && o.brightness <= 100)
@@ -71,7 +81,7 @@ void settings_load(struct settings *s, const struct preset_source *src)
     s->tuner_mute = o.tuner_mute != 0;
     s->touch_cursor = o.touch_cursor != 0;
     s->scene_mode = o.scene_mode == 1;
-    s->cab_original = o.cab_original == 1;
+    s->cab_original = o.cab_original == 1 ? 1 : o.cab_original == 2 ? 0 : cab_default_original;
     if (o.spill >= 1 && o.spill <= SETTINGS_SPILL_CHOICES)
         s->spill = (uint8_t)(o.spill - 1);
     s->tuner_strobe = o.tuner_strobe == 1;
@@ -98,7 +108,7 @@ int settings_save(const struct settings *s, struct preset_source *src)
         return 0;                           /* unchanged */
     if (stored < 0 && s->brightness == defaults.brightness && s->a4 == defaults.a4 &&
         s->tuner_mute == defaults.tuner_mute && s->touch_cursor == defaults.touch_cursor &&
-        s->scene_mode == defaults.scene_mode && s->cab_original == defaults.cab_original &&
+        s->scene_mode == defaults.scene_mode && s->cab_original == cab_default_original &&
         s->spill == defaults.spill && s->tuner_strobe == defaults.tuner_strobe &&
         s->scene_manual == defaults.scene_manual && s->drum_user == defaults.drum_user &&
         s->language == defaults.language && s->ctl_list == defaults.ctl_list)

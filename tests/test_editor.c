@@ -127,9 +127,12 @@ static void clone_catalog(void)
     for (int i = 0; i < IR_CLONE_SLOTS; i++)
         ok &= catalog_item(&cat, MENU_CLONE, i, &it) == 0 && it.id == IR_CLONE_ID(i);
     CHECK(ok, "their ids are 0x0F000000 + slot (the directory's for the first 10)");
-    for (int i = IR_CLONE_COUNT; i < IR_CLONE_SLOTS; i++)
-        ok &= ir_dir_find(&cat.irs, IR_CLONE_ID(i)) < 0;
-    CHECK(ok, "no directory entry has the ids of slots 11..20");
+    /* the original's directory has no entry for slots 11..20; Lab8's names them with the same ids */
+    for (int i = IR_CLONE_COUNT; i < IR_CLONE_SLOTS; i++) {
+        int k = ir_dir_find(&cat.irs, IR_CLONE_ID(i));
+        ok &= k < 0 || k == IR_DIR_CLONE_FIRST(&cat.irs) + i;
+    }
+    CHECK(ok, "slots 11..20: no directory entry, or Lab8's at their place");
     CHECK(catalog_item(&cat, MENU_CLONE, 12, &it) == 0 && strcmp(it.name, "Clone 13") == 0,
           "an empty slot past 10 is named like the directory's (%s)", it.name);
     CHECK(catalog_item(&cat, MENU_CLONE, 19, &it) == 0 && strcmp(it.name, "After") == 0,

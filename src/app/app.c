@@ -62,6 +62,8 @@ void app_init(void)
     input_init();
     int boot = rig_init(&rig, recovery_avoid());
     int started_safe = boot == 1;
+    struct lib_entry cab;                   /* Lab8's Cab module brings its own mic (Mic Type, Position X / Y / Z) */
+    settings_set_cab_default(lib_entry(&rig.cat.lib, MENU_CAB, 0, &cab) == 0 && cab.nparams > 3);
     settings_load(&settings, &rig.src);
     i18n_set(settings.language);
     boot_texts(boot);

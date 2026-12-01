@@ -28,6 +28,10 @@ struct settings {
 #define SETTINGS_SPILL_CHOICES 5
 extern const uint16_t settings_spill_ms[SETTINGS_SPILL_CHOICES];     /* 0 (off), 2, 5, 10, 20 s */
 
+/* The Cab / IR engine taken when the settings never chose one (before settings_load): ORIGINAL when the effect
+   library's Cab module is one with a mic of its own (Lab8's), else WAVEOD. */
+void settings_set_cab_default(int original);
+
 void settings_load(struct settings *s, const struct preset_source *src);
 void settings_apply(const struct settings *s);
 

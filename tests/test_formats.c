@@ -31,8 +31,22 @@ void test_formats(void)
     int menu, index;
     CHECK(lib_locate(&cat.lib, e.id, &menu, &index) == 0 && menu == MENU_DRV && index == 0, "locate by id");
 
-    CHECK(cat.irs.count == 91, "IR directory entries %d", cat.irs.count);
-    CHECK(catalog_count(&cat, MENU_CAB) == 61, "factory cabs %d", catalog_count(&cat, MENU_CAB));
+    /* the original's directory (61 cabs, 10 Clone entries) or Lab8's (70 cabs with 9 GP-200, 20 Clone entries) */
+    int lab8 = cat.irs.count == 110;
+    CHECK(cat.irs.count == 91 || lab8, "IR directory entries %d", cat.irs.count);
+    CHECK(catalog_count(&cat, MENU_CAB) == (lab8 ? 70 : 61), "factory cabs %d", catalog_count(&cat, MENU_CAB));
+    if (lab8) {
+        int gp = 1;
+        for (int i = 61; i < 70; i++)
+            gp &= catalog_data(&cat, MENU_CAB, i) == FLASH_LIBRARY + 0x270D98u + (uint32_t)(i - 61) * 0x1000u;
+        CHECK(gp, "Lab8 GP-200 cabs read from the effect library");
+        CHECK(catalog_data(&cat, MENU_IR, 0) == ir_user_data(0), "user IR 1 after the 70 cabs");
+    }
+    int hidden = 0;
+    for (int m = 0; m < cat.lib.menus; m++)
+        for (int k = 0; k < catalog_count(&cat, m); k++)
+            hidden += catalog_hidden(&cat, m, k);
+    CHECK(hidden == (lab8 ? 4 : 0), "retired entries hidden from the models screen: %d", hidden);
     CHECK(catalog_count(&cat, MENU_IR) == 20 && catalog_count(&cat, MENU_CLONE) == 20,
           "IR / Clone slots (the directory's 10 Clone entries, waveod's 20)");
     CHECK(catalog_data(&cat, MENU_CAB, 0) >= FLASH_IR_LIBRARY + 0x2000, "cab 0 data %#x", catalog_data(&cat, MENU_CAB, 0));

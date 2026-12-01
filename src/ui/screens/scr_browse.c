@@ -102,7 +102,7 @@ static void build(struct ui_ctx *ui)
     const char *cursor_group = 0;
     for (int k = 0; k < n; k++) {
         struct catalog_item item;
-        if (catalog_item(cat, ui->browse_menu, k, &item) != 0)
+        if (catalog_item(cat, ui->browse_menu, k, &item) != 0 || catalog_hidden(cat, ui->browse_menu, k))
             continue;
         const char *g = group_of(ui->browse_menu, &item);
         if (group_index(g) < 0 && s.ngroups < MAX_GROUPS)
@@ -117,7 +117,7 @@ static void build(struct ui_ctx *ui)
     s.nmodels = 0;
     for (int k = 0; k < n && s.nmodels < MAX_MODELS; k++) {
         struct catalog_item item;
-        if (catalog_item(cat, ui->browse_menu, k, &item) == 0 && s.ngroups &&
+        if (catalog_item(cat, ui->browse_menu, k, &item) == 0 && s.ngroups && !catalog_hidden(cat, ui->browse_menu, k) &&
             strcmp(group_of(ui->browse_menu, &item), s.groups[s.group]) == 0)
             s.models[s.nmodels++] = (int16_t)k;
     }

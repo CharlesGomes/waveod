@@ -105,6 +105,19 @@ int catalog_count(const struct catalog *c, int menu)
     }
 }
 
+int catalog_hidden(const struct catalog *c, int menu, int index)
+{
+    static const char tag[] = "Retired";
+    struct lib_entry e;
+    if (catalog_is_special(menu) || index < 0 || index >= lib_count(&c->lib, menu) ||
+        lib_entry(&c->lib, menu, index, &e) != 0 || !e.elf || e.elf_size > 1024)
+        return 0;
+    for (uint32_t i = 0; i + sizeof tag - 1 <= e.elf_size; i++)
+        if (memcmp(e.elf + i, tag, sizeof tag - 1) == 0)
+            return 1;
+    return 0;
+}
+
 int catalog_item(const struct catalog *c, int menu, int index, struct catalog_item *out)
 {
     memset(out, 0, sizeof *out);

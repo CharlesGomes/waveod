@@ -52,6 +52,10 @@ int catalog_is_special(int menu);
 int catalog_count(const struct catalog *c, int menu);
 int catalog_item(const struct catalog *c, int menu, int index, struct catalog_item *out);
 
+/* Item `index` is kept for the presets and the protocols but not offered on the models screen: a retired entry of
+   the Lab8 library (a 576-byte module with the "Retired" symbol and no DSP, hidden by the Lab8 app as well). */
+int catalog_hidden(const struct catalog *c, int menu, int index);
+
 /* Find (menu, id); *menu_io may change to the next menu, *index gets the item. */
 enum resolve_result catalog_resolve(const struct catalog *c, int *menu_io, uint32_t id, int *index);
 
