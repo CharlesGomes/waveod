@@ -81,9 +81,9 @@ struct preset_route {
  * parameters marked as scene parameters; every other parameter is the same in all of them. The preset's slots
  * always hold the active scene (`on`, `knobs`). A preset without scenes has the four equal to its blocks.
  */
-#define SCENE_COUNT     4
+#define SCENE_COUNT     6                   /* the six footswitches in scene mode: A-D, BANK -, BANK + */
 #define SCENE_NAME_LEN  10
-#define SCENE_PARAMS    32
+#define SCENE_PARAMS    64
 
 struct scene_param {
     int8_t slot;
@@ -274,6 +274,10 @@ void preset_controls_legacy(const struct preset *p, struct preset_controls *out)
 /* Everything the original's fields give, the factory functions included (what preset_controls_legacy leaves
    to the global table). */
 void preset_controls_original(const struct preset *p, struct preset_controls *out);
+
+/* The links one of the original's footswitch functions (enum fs_function) gives on `key` in `mode` (bits), as the
+   conversion above makes them (CTRL 1-4 become their blocks). */
+void preset_controls_fn(const struct preset *p, struct preset_controls *c, int fn, int key, int mode, int when);
 
 /* The factory global table: what the factory presets' footswitch functions do in every preset (preset mode A-D =
    preset A-D, BANK -/+ = bank, the pairs tuner / looper / next mode; scene mode A-D = scenes 1-4, BANK -/+ =

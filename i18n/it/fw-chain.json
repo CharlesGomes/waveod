@@ -84,7 +84,7 @@
   "fw.top.mode_stomp": "STOMP",
   "fw.top.hint_preset": "A-D: PRESET",
   "fw.top.hint_stomp": "A-D: BLOCCHI",
-  "fw.top.hint_scenes": "A-D: SCENE",
+  "fw.top.hint_scenes": "A-D -/+: SCENE",
   "fw.top.fs_mode": "MODALITÀ FOOTSWITCH",
   "fw.top.copy_title": "COPIA SCENA %d IN...",
   "fw.top.editing_scene": "SCENE · MODIFICA SCENA %d",

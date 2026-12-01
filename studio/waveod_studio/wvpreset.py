@@ -11,7 +11,7 @@ from waveod_studio.i18n import tr
 
 NAME, STYLE, MAIN, SLOT, QK, EXP, CTRL, FS, ROUTE, SCENES, CONTROLS, MODS = range(1, 13)
 SLOTS, KNOBS, NAME_LEN, STYLE_LEN = 12, 15, 17, 10
-SCENE_COUNT = 4
+SCENE_COUNT = 6
 ROUTE_MODES = ('série', 'paralelo', 'dual L/R')
 # modulators (chunk 12; the control table's keys MOD 1-4 follow them)
 MOD_COUNT, MOD_STEPS, MOD_BYTES = 4, 16, 32

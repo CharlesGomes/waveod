@@ -152,7 +152,7 @@ void rig_toggle(struct rig *r, int slot);
 int rig_scene(struct rig *r, int n);                    /* 0..SCENE_COUNT-1; 0 = switched */
 int rig_scene_active(const struct rig *r);
 /* The scenes are in play (scene mode, the preset's scenes differ, or r->scene_chosen): edits go to the active
-   scene, block switches included (otherwise those keep the four scenes alike). With
+   scene, block switches included (otherwise those keep the scenes alike). With
    r->scene_auto, turning a parameter then makes it a scene parameter (up to SCENE_PARAMS). */
 int rig_scene_editing(const struct rig *r);
 /* Scene n back to how the stored preset has it (blocks, scene parameter values, name); blocks and scene

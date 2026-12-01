@@ -51,6 +51,7 @@ set(WAVEOD_APP_SOURCES
     fw/preset_default.c
     fw/ir_fs.c
     fw/ir_store.c
+    fw/lab8_import.c
     fw/library.c
     fw/preset_controls.c
     fw/preset_format.c
@@ -185,7 +186,7 @@ set(WAVEOD_HOST_SOURCES
 # what the unit tests link from src/
 set(WAVEOD_TESTED_SOURCES
     fw/library.c fw/record_store.c fw/record_store_write.c fw/settings_record.c dsp/pitch.c fw/preset_format.c
-    fw/presets.c fw/wv_preset.c fw/wv_store.c fw/wv_library.c fw/crc32.c fw/ir_store.c fw/catalog.c
+    fw/presets.c fw/wv_preset.c fw/wv_store.c fw/wv_library.c fw/crc32.c fw/ir_store.c fw/catalog.c fw/lab8_import.c
     fw/globals_default.c fw/globals_format.c fw/preset_default.c dsp/biquad.c dsp/global_eq.c dsp/io_filter.c
     engine/looper.c engine/latency.c engine/cabir.c engine/cabir_block.c engine/blocks.c engine/nam_block.c nam/a2.c
     nam/rs48.c blocks/stereo_util.c blocks/gate_sc.c blocks/comp_sc.c blocks/fx_loop.c blocks/dark_muff.c
@@ -203,7 +204,7 @@ set(WAVEOD_TEST_SOURCES
     test_main.c test_formats.c test_loader.c test_store.c test_tuner.c test_overload.c test_globals.c test_assign.c
     test_route.c test_looper.c test_drums.c test_editor.c test_midi.c test_wvstore.c test_scenes.c test_controls.c
     test_latency.c test_cabir.c test_spill.c test_blocks.c test_mods.c test_drives.c test_chorus.c test_modfx.c
-    test_delay.c test_reverb.c test_plate.c test_nam.c test_spectrum.c test_synth.c
+    test_delay.c test_reverb.c test_plate.c test_nam.c test_spectrum.c test_synth.c test_lab8.c
 )
 
 # the files that show the version (cmake/version.cmake)

@@ -51,7 +51,7 @@
     else if (e.key === 'Escape') { e.stopPropagation(); saving = false; }
   }
 
-  // ---------------------------------------------------------------- the scene menu (the pedal's C1-C4 menu)
+  // ---------------------------------------------------------------- the scene menu (the pedal's C1-C6 menu)
   let sceneMenu = $state(false);
   let renaming = $state(false);
   let sceneName = $state('');

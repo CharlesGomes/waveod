@@ -57,7 +57,7 @@
   "fw.rig.safe_mode": "MODO SEGURO",
   "fw.rig.no_memory_chain": "Sin memoria para toda la cadena",
   "fw.rig.no_memory_block": "Sin memoria para este efecto",
-  "fw.rig.scene_limit": "Límite de 32 parámetros de escena",
+  "fw.rig.scene_limit": "Límite de 64 parámetros de escena",
   "fw.rig.chain_full": "Cadena llena (12 bloques)",
   "fw.rig.save_failed": "Error al guardar (E%d) · GLOBAL: detalles",
   "fw.rig.swap_failed": "Error al guardar el cambio",

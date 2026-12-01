@@ -303,7 +303,7 @@ int rig_scene_editing(const struct rig *r)
     return r->scene_mode || r->scene_chosen || preset_scenes_used(&r->preset);
 }
 
-_Static_assert(SCENE_PARAMS == 32, "the limit's notice names it");
+_Static_assert(SCENE_PARAMS == 64, "the limit's notice names it");
 
 /* parameter (slot, knob position) becomes a scene parameter, every scene at its value now; its index or -1 */
 static int scene_capture(struct rig *r, int slot, int idx)

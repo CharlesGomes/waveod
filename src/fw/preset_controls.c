@@ -56,6 +56,13 @@ static void ctrl_blocks(const struct preset *p, struct preset_controls *c, int n
 }
 
 /* one footswitch function of the original */
+static void legacy_fn(const struct preset *p, struct preset_controls *c, int fn, int key, int mode, int when);
+
+void preset_controls_fn(const struct preset *p, struct preset_controls *c, int fn, int key, int mode, int when)
+{
+    legacy_fn(p, c, fn, key, mode, when);
+}
+
 static void legacy_fn(const struct preset *p, struct preset_controls *c, int fn, int key, int mode, int when)
 {
     if (fn == FSF_NONE)
@@ -75,8 +82,8 @@ void preset_controls_original(const struct preset *p, struct preset_controls *ou
     for (int g = 0; g < 2; g++) {
         const int8_t *fs = p->fs[groups[g].group];
         int mode = groups[g].mode;
-        /* scene mode: A-D and BANK -/+ its own (no long presses: a preset load by accident), the pairs as in
-           preset mode */
+        /* scene mode: the six keys are the scenes (no long presses: a preset load by accident; BANK -/+ held change
+           the preset), the pairs as in preset mode */
         int with_scene = groups[g].group == FS_PRESET ? CM_SCENE : 0;
         for (int k = 0; k < CK_KEYS; k++) {
             legacy_fn(p, out, fs[2 * k], k, mode, CW_PRESS);
@@ -85,10 +92,8 @@ void preset_controls_original(const struct preset *p, struct preset_controls *ou
         for (int i = 0; i < 4; i++)
             legacy_fn(p, out, fs[FS_COMBO + i], CK_COMBO + i, mode | with_scene, CW_PRESS);
     }
-    for (int n = 0; n < 4; n++)
+    for (int n = 0; n < SCENE_COUNT && n < CK_KEYS; n++)          /* key n = CK_A .. CK_BANK_UP */
         add(out, n, CM_SCENE, CW_PRESS, CA_SCENE, -1, n);
-    add(out, CK_BANK_DOWN, CM_SCENE, CW_PRESS, CA_FN, -1, FSF_PRESET_DOWN);
-    add(out, CK_BANK_UP, CM_SCENE, CW_PRESS, CA_FN, -1, FSF_PRESET_UP);
     add(out, CK_BANK_DOWN, CM_SCENE, CW_HOLD, CA_FN, -1, FSF_PRESET_DOWN);
     add(out, CK_BANK_UP, CM_SCENE, CW_HOLD, CA_FN, -1, FSF_PRESET_UP);
     ctrl_blocks(p, out, CTRL_COUNT - 1, CK_AGAIN, CM_PRESET, CW_PRESS);   /* the preset CTRL */

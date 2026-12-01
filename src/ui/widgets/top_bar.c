@@ -41,9 +41,9 @@
 #define PRESET_X   (PAD + 2 * (ICON_W + GAP))
 #define PRESET_W   (UI_W - PAD - ICON_W - GAP - PRESET_X)      /* without the scene button */
 #define SCENE_X    (UI_W - PAD - 2 * ICON_W - GAP)              /* the scene button, before SAVE */
-#define SP_X       20               /* the scene menu: four scenes, three actions */
+#define SP_X       20               /* the scene menu: the scenes in a row, three actions */
 #define SP_GAP     8
-#define SP_W       ((UI_W - 2 * SP_X - 3 * SP_GAP) / 4)
+#define SP_W       ((UI_W - 2 * SP_X - (SCENE_COUNT - 1) * SP_GAP) / SCENE_COUNT)
 #define SP_Y       60
 #define SP_H       86
 #define SP_ACT_Y   (SP_Y + SP_H + 12)

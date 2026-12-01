@@ -57,7 +57,7 @@
   "fw.rig.safe_mode": "SAFE MODE",
   "fw.rig.no_memory_chain": "Not enough memory for the whole chain",
   "fw.rig.no_memory_block": "Not enough memory for this effect",
-  "fw.rig.scene_limit": "Limit of 32 scene parameters",
+  "fw.rig.scene_limit": "Limit of 64 scene parameters",
   "fw.rig.chain_full": "Chain full (12 blocks)",
   "fw.rig.save_failed": "Save failed (E%d) · GLOBAL: details",
   "fw.rig.swap_failed": "Swap save failed",

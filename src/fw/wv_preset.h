@@ -18,8 +18,8 @@
 
 #include "fw/preset_format.h"
 
-#define WVP_MAX 3072                /* largest encoding: 12 slots with 15 knobs each and every chunk full (48 links,
-                                       32 scene parameters, 4 modulators; tests/test_scenes.c) */
+#define WVP_MAX 3840                /* largest encoding: 12 slots with 15 knobs each and every chunk full (48 links,
+                                       64 scene parameters in 6 scenes, 4 modulators: 3779 bytes; tests/test_scenes.c) */
 
 /* Encode into out (room for `max` bytes); the length, or -1 when it does not fit. */
 int wvp_encode(const struct preset *p, uint8_t *out, unsigned max);

@@ -57,7 +57,7 @@
   "fw.rig.safe_mode": "MODALITÀ SICURA",
   "fw.rig.no_memory_chain": "Memoria insufficiente per tutta la catena",
   "fw.rig.no_memory_block": "Memoria insufficiente per questo effetto",
-  "fw.rig.scene_limit": "Limite di 32 parametri di scena",
+  "fw.rig.scene_limit": "Limite di 64 parametri di scena",
   "fw.rig.chain_full": "Catena piena (12 blocchi)",
   "fw.rig.save_failed": "Non salvato (E%d) · GLOBAL: dettagli",
   "fw.rig.swap_failed": "Scambio non salvato",

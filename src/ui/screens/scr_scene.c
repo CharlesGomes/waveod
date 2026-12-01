@@ -1,16 +1,16 @@
 /*
- * Scenes (tab CENAS, waveod's; footswitch scene mode): the four scenes of the preset on the footswitches A-D,
- * like the stomp tab's cards, with the blocks each one has on (a mark per block of the chain, in its colour
- * when on); the active scene is lit. BANK - and BANK + above C and D step to the previous / next preset; the
- * preset's number, its name and the active scene fill the corner over A and B.
+ * Scenes (tab CENAS, waveod's; footswitch scene mode): the scenes of the preset on the footswitches (A-D, then
+ * BANK - and BANK + for scenes 5 and 6), like the stomp tab's cards, with the blocks each one has on (a mark per
+ * block of the chain, in its colour when on); the active scene is lit. With fewer than six scenes, the cards of
+ * BANK - and BANK + step to the previous / next preset. The preset's number, its name and the active scene fill
+ * the corner over A and B; BANK -/+ held on the pedal change the preset.
  *
  * This tab is for playing: scenes are edited on the chain (and block) screens, with the scene button of the top
- * bar (C1..C4: choose, copy, rename, revert); there switching blocks and turning parameters change the active
+ * bar (C1..C6: choose, copy, rename, revert); there switching blocks and turning parameters change the active
  * scene only (KNOBS NA CENA, GLOBAL › PRESETS).
  *
  * Controls: footswitches (ui/footswitch.c), the rest as on the home screen.
- * Touch: tap a scene = recall it, hold it = edit it (the chain tab in that scene); tap BANK -/+ = previous / next
- * preset.
+ * Touch: tap a scene = recall it, hold it = edit it (the chain tab in that scene).
  */
 #include "ui/footswitch.h"
 #include "ui/i18n.h"
@@ -38,7 +38,7 @@ struct card {
 
 static struct {
     lv_obj_t *number, *title, *scene;
-    struct card cards[6];                   /* scenes 1-4, BANK -, BANK + */
+    struct card cards[6];                   /* A-D, BANK -, BANK +: scenes 1-SCENE_COUNT, then neighbouring presets */
 } s SDRAM_BSS;
 
 /* grid cell of card i: the scenes in the bottom row, BANK -/+ in the top row's last two columns */
@@ -51,7 +51,7 @@ static void cell(int i, int *x, int *y)
 
 static void on_card(struct ui_ctx *ui, const struct gesture *g)
 {
-    if (g->tag >= 4) {
+    if (g->tag >= SCENE_COUNT) {
         if (g->kind == GESTURE_TAP)
             ui_load_preset(((ui->rig->index + (g->tag == 4 ? -1 : 1)) % PRESET_COUNT + PRESET_COUNT) % PRESET_COUNT);
         return;
@@ -82,7 +82,7 @@ static void create(struct ui_ctx *ui, lv_obj_t *root)
         int x, y;
         cell(i, &x, &y);
         c->box = theme_box(root, x, y, CARD_W, CARD_H, C_BG);
-        if (i < 4)
+        if (i < SCENE_COUNT)
             gesture_bind_hold(c->box, on_card, i, 0);
         else
             gesture_bind(c->box, on_card, i);
@@ -99,7 +99,7 @@ static void create(struct ui_ctx *ui, lv_obj_t *root)
         c->strip = theme_box(c->box, CARD_PAD, MARK_Y, CARD_W - 2 * CARD_PAD - 4, MARK_H, C_BG);
         lv_obj_set_style_bg_opa(c->strip, LV_OPA_TRANSP, 0);
         lv_obj_clear_flag(c->strip, LV_OBJ_FLAG_CLICKABLE);
-        for (int m = 0; m < PRESET_SLOTS && i < 4; m++) {
+        for (int m = 0; m < PRESET_SLOTS && i < SCENE_COUNT; m++) {
             c->mark[m] = theme_box(c->strip, 0, 0, 4, MARK_H, C_LINE);
             lv_obj_set_style_radius(c->mark[m], 1, 0);
         }
@@ -144,7 +144,7 @@ static void refresh(struct ui_ctx *ui)
     lv_snprintf(text, sizeof text, T(MSG_SCENE_ACTIVE), name);
     theme_set_text(s.scene, text);
 
-    for (int i = 0; i < 4; i++) {
+    for (int i = 0; i < SCENE_COUNT && i < 6; i++) {
         struct card *c = &s.cards[i];
         int on = i == act;
         rig_scene_name(r, i, name);
@@ -159,7 +159,7 @@ static void refresh(struct ui_ctx *ui)
         lv_obj_align_to(c->name, c->strip, LV_ALIGN_OUT_TOP_LEFT, 0, -8);
         marks(ui, c, i, on);
     }
-    for (int i = 4; i < 6; i++) {               /* the neighbouring presets */
+    for (int i = SCENE_COUNT; i < 6; i++) {     /* the neighbouring presets (cards not taken by scenes) */
         struct card *c = &s.cards[i];
         int index = ((r->index + (i == 4 ? -1 : 1)) % PRESET_COUNT + PRESET_COUNT) % PRESET_COUNT;
         char pname[PRESET_NAME_LEN + 1];

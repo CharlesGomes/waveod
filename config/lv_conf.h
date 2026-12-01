@@ -59,7 +59,9 @@
 
 #if LV_USE_STDLIB_MALLOC == LV_STDLIB_BUILTIN
     /*Size of the memory available for `lv_malloc()` in bytes (>= 2kB)*/
-    #define LV_MEM_SIZE (1024 * 1024U)          /*[bytes]*/
+    /* 960 KB: 64 KB went to the six scenes' presets (the SDRAM ends at the looper's buffer). The simulator's
+       `mem` command, every screen visited, peaks at ~566 KB of the heap with 64-bit pointers (less on the pedal). */
+    #define LV_MEM_SIZE (960 * 1024U)           /*[bytes]*/
 
     /*Size of the memory expand for `lv_malloc()` in bytes*/
     #define LV_MEM_POOL_EXPAND_SIZE 0

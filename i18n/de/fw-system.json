@@ -57,7 +57,7 @@
   "fw.rig.safe_mode": "NOTMODUS",
   "fw.rig.no_memory_chain": "Nicht genug Speicher für die ganze Kette",
   "fw.rig.no_memory_block": "Nicht genug Speicher für diesen Effekt",
-  "fw.rig.scene_limit": "Limit: 32 Szenenparameter",
+  "fw.rig.scene_limit": "Limit: 64 Szenenparameter",
   "fw.rig.chain_full": "Kette voll (12 Blöcke)",
   "fw.rig.save_failed": "Speicherfehler (E%d) · GLOBAL: Details",
   "fw.rig.swap_failed": "Tausch fehlgeschlagen",

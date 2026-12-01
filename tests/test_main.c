@@ -75,6 +75,7 @@ int main(int argc, char **argv)
         test_spill();
         test_blocks_catalog();
         test_mods_rig();
+        test_lab8();
     } else {
         printf("(no firmware given: library, preset and loader tests skipped)\n");
     }

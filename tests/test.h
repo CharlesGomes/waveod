@@ -23,6 +23,7 @@ int test_midi_out(int port, uint8_t *buf, int max);
 
 /* test groups */
 void test_formats(void);
+void test_lab8(void);
 void test_store(void);
 void test_preset_save(void);
 void test_tuner(void);

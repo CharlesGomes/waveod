@@ -2,7 +2,7 @@
  * The bar at the top of every screen, one set of objects on the top layer shared by all screens: a row of buttons a
  * finger's height and under it a 4 px strip with the meters (IN, OUT, the DSP load). Main screens: ≡ (the MENU
  * screen), the footswitch mode (tap = a chooser of PRESET / STOMP / CENAS), the preset (number, name, BPM / VOL),
- * the scene (C1..C4: on the chain tab, and on the others while the scenes are in play) and SAVE; the other screens:
+ * the scene (C1..C6: on the chain tab, and on the others while the scenes are in play) and SAVE; the other screens:
  * "‹", the screen's title and, on the block screens, the scene.
  *
  * Touch: ≡ = MENU, the mode = the chooser (a mode = its tab), the preset: swipe = next / previous, tap = the presets

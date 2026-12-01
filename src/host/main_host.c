@@ -27,6 +27,7 @@
  *                128 of the buffers (the latency test)
  *   wait:MS      let time pass
  *   shot:NAME    save the screen as DIR/NAME.png
+ *   mem          print the LVGL heap's use (now, the most ever used, its size)
  *   wav=PATH[|DB]  a WAV file on the guitar input from now on (its first channel; DB: gain), at the level USB
  *                playback channel 3 (re-amping) brings into the chain at full scale
  *   rec=PATH     the screen into PATH from now on, 30 frames a second of simulated time, raw 0x00RRGGBB
@@ -44,6 +45,7 @@
 #include "host/host.h"
 #include "platform/controls.h"
 #include "platform/safety.h"
+#include "lvgl.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -256,6 +258,12 @@ static void command(const char *cmd, const char *out_dir)
             printf("%s\n", path);
         else
             fprintf(stderr, "cannot write %s\n", path);
+    } else if (strcmp(a, "mem") == 0) {             /* the LVGL heap: in use now, the most ever used, its size */
+        lv_mem_monitor_t m;
+        run(STEP_MS);
+        lv_mem_monitor(&m);
+        printf("lvgl heap: %u used, %u max used, %u total\n", (unsigned)(m.total_size - m.free_size),
+               (unsigned)m.max_used, (unsigned)m.total_size);
     } else if (strcmp(a, "leds") == 0) {
         char text[160];
         run(STEP_MS);

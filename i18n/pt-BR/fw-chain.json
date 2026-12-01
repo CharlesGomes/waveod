@@ -84,7 +84,7 @@
   "fw.top.mode_stomp": "STOMP",
   "fw.top.hint_preset": "A-D: PRESETS",
   "fw.top.hint_stomp": "A-D: BLOCOS",
-  "fw.top.hint_scenes": "A-D: CENAS",
+  "fw.top.hint_scenes": "A-D -/+: CENAS",
   "fw.top.fs_mode": "MODO DOS FOOTSWITCHES",
   "fw.top.copy_title": "COPIAR A CENA %d PARA...",
   "fw.top.editing_scene": "CENAS · EDITANDO A CENA %d",

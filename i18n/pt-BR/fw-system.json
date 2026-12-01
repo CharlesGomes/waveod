@@ -57,7 +57,7 @@
   "fw.rig.safe_mode": "MODO SEGURO",
   "fw.rig.no_memory_chain": "Sem memória para toda a cadeia",
   "fw.rig.no_memory_block": "Sem memória para esse efeito",
-  "fw.rig.scene_limit": "Limite de 32 parâmetros de cena",
+  "fw.rig.scene_limit": "Limite de 64 parâmetros de cena",
   "fw.rig.chain_full": "Cadeia cheia (12 blocos)",
   "fw.rig.save_failed": "Falha ao gravar (E%d) · GLOBAL: detalhes",
   "fw.rig.swap_failed": "Falha ao gravar a troca",

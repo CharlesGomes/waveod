@@ -2,6 +2,7 @@
 #include "fw/bytes.h"
 #include "fw/flash_map.h"
 #include "fw/globals_format.h"
+#include "fw/lab8_import.h"
 #include "fw/wv_preset.h"
 #include "fw/wv_store.h"
 #include "platform/flash.h"
@@ -186,8 +187,11 @@ enum preset_origin presets_load(const struct preset_source *src, int index, stru
     } else if (is_stock(v)) {
         enum preset_origin origin;
         const uint8_t *rec = stock_locate(src, v & ~WMAP_STOCK, &origin);
-        if (rec && preset_decode(rec, out) == 0)
+        if (rec && preset_decode(rec, out) == 0) {
+            if (origin == PRESET_USER && src->store.record_size > PRESET_RECORD_SIZE)
+                lab8_import(rec, src->store.record_size, out, 0);   /* our Lab8's scenes, CTRL 5 / 6, paths */
             return origin;
+        }
     }
     preset_clear(out, "");
     return PRESET_EMPTY;
