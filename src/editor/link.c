@@ -206,7 +206,11 @@ static void send_next(void)
         p[HEADER + 2 * i + 1] = b & 0x0f;
     }
     p[7] = nibble_sum(p + HEADER, (int)(2 * n));
-    p[8] = lk.cur_flag;
+    /* the original's data packets leave the pedal with 0 in this byte (FUN_00031BF4 stores the queued u16 0x0012 as
+       its low half, the checksum's byte, and the high half here): PC editors written against it (the macOS
+       companion of the fork) take only those as the pedal's; a NAK keeps its flag (waveod Studio retries on it,
+       and reads any other value as data) */
+    p[8] = lk.cur_flag == LINK_DATA ? 0x00 : lk.cur_flag;
     p[9] = (uint8_t)(lk.cur_len & 0x7f);
     p[10] = (uint8_t)(lk.cur_len >> 7 & 0x7f);
     p[11] = (uint8_t)(lk.cur_off & 0x7f);
