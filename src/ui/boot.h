@@ -1,7 +1,7 @@
 /*
- * Start-up animation with the waveOD logo (tools/mkimages.py cuts it into three pieces): the wave is drawn
- * from left to right into the pedal, the name rises into place, the tagline lights up, then the home screen
- * fades in. About 2.5 s; any control or touch skips it. The audio runs from the start, under it.
+ * Start-up animation with the ProMod logo (assets/logo/promod_logo.png, cut into its pieces by tools/mkimages.py):
+ * the mark is uncovered from left to right, the name rises into place, a tagline (when the logo has one) lights
+ * up, then the home screen fades in. About 2.5 s; any control or touch skips it. The audio runs from the start, under it.
  */
 #pragma once
 

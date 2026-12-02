@@ -33,6 +33,7 @@
 #ifndef WAVEOD_VERSION
 #define WAVEOD_VERSION "dev"
 #endif
+#include "brand.h"
 
 #define COLS      3
 #define ROWS      2
@@ -509,7 +510,7 @@ static float value_text(const struct ui_ctx *ui, int row, char *out, unsigned si
     }
     case R_DIAG:        lv_snprintf(out, size, "%s", T(diag_shown() ? MSG_SETTINGS_DIAG_SHOWN : MSG_SETTINGS_DIAG_HIDDEN)); return -1;
     case R_SAFETY_TEST: lv_snprintf(out, size, "%s", T(safety_tests[s.test])); return -1;
-    case R_VERSION:     lv_snprintf(out, size, "%s", WAVEOD_VERSION); return -1;
+    case R_VERSION:     lv_snprintf(out, size, "%s %s", BRAND_NAME, BRAND_VERSION); return -1;
     case R_BOOT_LOCK:   lv_snprintf(out, size, "%s", T(boot_lock_names[flash_lock_state() & 3])); return -1;
     case R_CPU_TEMP: {                      /* the bar: 20 .. 95 C, the part's limit */
         int t = sysmon_get()->temp;
@@ -574,7 +575,7 @@ static void card_status(const struct ui_ctx *ui, int c, char *out, unsigned size
             sysmon_temp_text(t, a, sizeof a);
             lv_snprintf(out, size, "CPU %s", a);
         } else {
-            lv_snprintf(out, size, "waveod %s", WAVEOD_VERSION);
+            lv_snprintf(out, size, "%s %s \xC2\xB7 waveod %s", BRAND_NAME, BRAND_VERSION, WAVEOD_VERSION);
         }
         break;
     }

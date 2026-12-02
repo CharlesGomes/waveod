@@ -78,13 +78,17 @@ void boot_start(void)
     image(b.wave_clip, &logo_wave, 0, 0);
     b.word = image(b.screen, &logo_word, x0 + LOGO_WORD_X, y0 + LOGO_WORD_Y + WORD_RISE);
     set_opa(b.word, LV_OPA_TRANSP);
+#ifdef LOGO_HAS_TAGLINE
     b.tagline = image(b.screen, &logo_tagline, x0 + LOGO_TAGLINE_X, y0 + LOGO_TAGLINE_Y);
     set_opa(b.tagline, LV_OPA_TRANSP);
+#endif
 
     animate(b.wave_clip, set_width, 0, logo_wave.header.w, WAVE_START, WAVE_MS, lv_anim_path_ease_in_out);
     animate(b.word, set_opa, LV_OPA_TRANSP, LV_OPA_COVER, WORD_START, WORD_MS, lv_anim_path_linear);
     animate(b.word, set_y, y0 + LOGO_WORD_Y + WORD_RISE, y0 + LOGO_WORD_Y, WORD_START, WORD_MS, lv_anim_path_ease_out);
+#ifdef LOGO_HAS_TAGLINE
     animate(b.tagline, set_opa, LV_OPA_TRANSP, LV_OPA_COVER, TAG_START, TAG_MS, lv_anim_path_linear);
+#endif
 
     lv_obj_add_flag(lv_layer_top(), LV_OBJ_FLAG_HIDDEN);           /* top bar and notices wait */
     lv_screen_load(b.screen);
@@ -110,7 +114,8 @@ int boot_done(void)
     b.running = 0;
     lv_anim_delete(b.wave_clip, 0);
     lv_anim_delete(b.word, 0);
-    lv_anim_delete(b.tagline, 0);
+    if (b.tagline)
+        lv_anim_delete(b.tagline, 0);
     lv_obj_clear_flag(lv_layer_top(), LV_OBJ_FLAG_HIDDEN);
     return 1;
 }
