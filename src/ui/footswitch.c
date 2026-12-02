@@ -1,4 +1,5 @@
 #include "ui/footswitch.h"
+#include "model/hammy.h"
 #include "engine/drums.h"
 #include "ui/leds.h"
 #include "model/control.h"
@@ -32,6 +33,7 @@ static struct {
     int repeat_fn;                          /* function repeated while a key is held, 0 = none */
     uint32_t repeat_at;
     uint32_t tap_at;                        /* last tap tempo press, 0 = none */
+    uint8_t hammy;                          /* keys a Hammy's momentary ramp took when stepped on (model/hammy.h) */
 } fs = { .combo = -1 };
 
 static int key_of(const struct input_event *ev)
@@ -288,6 +290,17 @@ int footswitch_input(struct ui_ctx *ui, const struct input_event *ev)
     uint8_t bit = (uint8_t)(1u << k);
     uint32_t now = time_ms();
 
+    if (ev->type == IN_PRESS && !ui->learned && hammy_key(ui->rig, k, 1, now)) {
+        fs.hammy |= bit;                    /* the Hammy's ramp: the key's own links stay out of it */
+        return 1;
+    }
+    if (fs.hammy & bit) {
+        if (ev->type == IN_RELEASE) {
+            fs.hammy &= (uint8_t)~bit;
+            hammy_key(ui->rig, k, 0, now);
+        }
+        return 1;
+    }
     if (ev->type == IN_PRESS) {
         fs.down |= bit;
         fs.held &= (uint8_t)~bit;
@@ -408,6 +421,7 @@ void footswitch_tick(struct ui_ctx *ui)
 {
     pending_tick(ui, time_ms());
     alt_tick(ui, time_ms());
+    hammy_tick(ui->rig, time_ms());
     if (fs.repeat_fn && (int32_t)(time_ms() - fs.repeat_at) >= 0) {
         fs.repeat_at += REPEAT_MS;
         run(ui, fs.repeat_fn);
