@@ -492,7 +492,7 @@ static float value_text(const struct ui_ctx *ui, int row, char *out, unsigned si
     case R_EXT2:        lv_snprintf(out, size, "%s", assign_fn_name(g->ext_fn[row == R_EXT2])); return -1;
     case R_BRIGHTNESS:  lv_snprintf(out, size, "%d%%", st->brightness); return st->brightness / 100.0f;
     case R_CURSOR:      lv_snprintf(out, size, "%s", T(st->touch_cursor ? MSG_COMMON_ON : MSG_COMMON_OFF)); return -1;
-    case R_CAB_ENGINE:  lv_snprintf(out, size, "%s", st->cab_original ? T(MSG_SETTINGS_CAB_ORIGINAL) : "WAVEOD"); return -1;
+    case R_CAB_ENGINE:  lv_snprintf(out, size, "%s", st->cab_original ? T(MSG_SETTINGS_CAB_ORIGINAL) : BRAND_UPPER); return -1;
     case R_LANGUAGE:    lv_snprintf(out, size, "%s", i18n_lang_names[st->language < LANG_COUNT ? st->language : 0]); return -1;
     case R_SPILL:
         if (st->spill && st->spill < SETTINGS_SPILL_CHOICES)
