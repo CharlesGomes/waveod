@@ -43,6 +43,43 @@ static void test_lzo(void)
     uint32_t tiny = 10;
     CHECK(lzo1x_decompress(z, lzo1x_store(src, 100, z), out, &tiny) != 0, "too small an output is refused");
     CHECK(lzo1x_decompress(z, 5, out, &got) != 0, "a cut stream is refused");
+
+    /* the fork's compressor: every kind of input comes back, repetitive data shrinks, noise is refused for the
+       caller to store it */
+    static uint8_t big[16000], bz[16000 + 16000 / 255 + 21], bout[16000];
+    uint32_t seed = 12345;
+    int back = 1, kinds = 0;
+    for (int kind = 0; kind < 6; kind++) {
+        for (uint32_t i = 0; i < sizeof big; i++) {
+            seed = seed * 1103515245u + 12345u;
+            uint8_t rnd = (uint8_t)(seed >> 16);
+            big[i] = kind == 0 ? 0 : kind == 1 ? (uint8_t)(i % 3) : kind == 2 ? (uint8_t)(i * 7 + (i >> 5)) :
+                     kind == 3 ? (uint8_t)((i / 64) & 0xFF) : kind == 4 ? (rnd & 3) : rnd;
+        }
+        static const uint32_t lens[] = { 0, 1, 2, 3, 4, 5, 17, 18, 19, 238, 239, 300, 1211, 4000, 16000 };
+        for (unsigned k = 0; k < sizeof lens / sizeof lens[0]; k++) {
+            uint32_t cap = lens[k] + lens[k] / 255 + 21;
+            uint32_t n = lzo1x_compress(big, lens[k], bz, cap), got2 = sizeof bout;
+            if (!n)
+                n = lzo1x_store(big, lens[k], bz);
+            if (lzo1x_decompress(bz, n, bout, &got2) != 0 || got2 != lens[k] || memcmp(bout, big, got2) != 0) {
+                back = 0;
+                printf("  lzo compress: kind %d, %u bytes do not come back\n", kind, (unsigned)lens[k]);
+            }
+        }
+        kinds++;
+    }
+    CHECK(back && kinds == 6, "compressed streams of zeros, patterns, ramps and noise decompress");
+    for (uint32_t i = 0; i < 1211; i++)
+        big[i] = (uint8_t)(i % 40 < 30 ? 0 : i);          /* a preset dump: mostly zeros, some fields */
+    uint32_t small = lzo1x_compress(big, 1211, bz, 1211 + 1211 / 255 + 21);
+    CHECK(small > 0 && small < 600, "a dump-like payload shrinks: %u of 1211 bytes", (unsigned)small);
+    seed = 7;
+    for (uint32_t i = 0; i < 1000; i++) {
+        seed = seed * 1103515245u + 12345u;
+        big[i] = (uint8_t)(seed >> 16);
+    }
+    CHECK(lzo1x_compress(big, 1000, bz, 1000) == 0, "noise that would not shrink: refused (the caller stores)");
 }
 
 static void test_fs(void)

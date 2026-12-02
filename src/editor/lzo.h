@@ -12,3 +12,8 @@ int lzo1x_decompress(const uint8_t *src, uint32_t n, uint8_t *dst, uint32_t *out
 
 /* A valid LZO1X stream holding `n` bytes as literal runs (n + n / 255 + 21 bytes at most); its length. */
 uint32_t lzo1x_store(const uint8_t *src, uint32_t n, uint8_t *dst);
+
+/* The fork's: `n` bytes compressed into a valid LZO1X stream (greedy matches, the fork's own code; any LZO1X
+   decompressor reads it); its length, or 0 when it does not fit `max` bytes (the caller then stores). Main loop:
+   uses a 8 KB table. */
+uint32_t lzo1x_compress(const uint8_t *src, uint32_t n, uint8_t *dst, uint32_t max);

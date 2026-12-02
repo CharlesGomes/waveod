@@ -1,4 +1,5 @@
 #include "editor/lzo.h"
+#include "platform/sdram.h"
 #include <string.h>
 #include "platform/sdram_code.h"           /* main-loop code: SDRAM, not ITCM */
 
@@ -171,4 +172,142 @@ uint32_t lzo1x_store(const uint8_t *src, uint32_t n, uint8_t *dst)
     *op++ = 0;
     *op++ = 0;
     return (uint32_t)(op - dst);
+}
+
+/* ---------------------------------------------------------------- compression (the fork's)
+ *
+ * Instructions written (the decompressor's names):
+ *   first literals  17 + run (run 1..238), else a literal run below
+ *   literal run     run - 3 (run 4..18), else 0, k zero bytes, r: 18 + 255 k + r (r 1..255); only where the
+ *                   state before it is 0 (the stream's start or a match whose low bits are 0)
+ *   M2              (len - 1) << 5 | ((dist - 1) & 7) << 2 | state, (dist - 1) >> 3       len 3..8, dist <= 0x800
+ *   M3              32 | (len - 2), or 32, zeros, r for len - 2 > 31; then u16 (dist - 1) << 2 | state
+ *                                                                                    dist <= 0x4000
+ *   M4              16 | (d >> 11 & 8) | (len - 2), extended past 7; then u16 (d & 0x3FFF) << 2 | state,
+ *                   d = dist - 0x4000 (1..0x7FFF)
+ *   end             M4 with d = 0: 0x11 0 0
+ * state = the literals copied after the match (1..3); a longer run is a literal run after a state-0 match.
+ */
+#define HASH_BITS 12
+#define MIN_MATCH 3
+#define MAX_DIST  0xBFFFu
+
+static uint16_t lz_table[1u << HASH_BITS] SDRAM_BSS;
+
+static uint32_t hash3(const uint8_t *p)
+{
+    uint32_t v = (uint32_t)p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16;
+    return (v * 2654435761u) >> (32 - HASH_BITS);
+}
+
+struct lz_out {
+    uint8_t *p, *end;
+    int full;
+};
+
+static void out1(struct lz_out *o, uint32_t b)
+{
+    if (o->p < o->end)
+        *o->p++ = (uint8_t)b;
+    else
+        o->full = 1;
+}
+
+/* a length past the field's own bits: zeros of 255, then the remainder (1..255) */
+static void out_ext(struct lz_out *o, uint32_t rest)
+{
+    while (rest > 255) {
+        out1(o, 0);
+        rest -= 255;
+    }
+    out1(o, rest);
+}
+
+/* the literals before a match (or the end): `run` bytes at lit; `state` the last match's low bits to patch */
+static void out_literals(struct lz_out *o, const uint8_t *lit, uint32_t run, uint8_t *state, int first)
+{
+    if (!run)
+        return;
+    if (first && run <= 238) {
+        out1(o, 17 + run);
+    } else if (!first && run <= 3) {
+        *state |= (uint8_t)run;             /* in the last match's low bits */
+    } else if (run <= 18) {
+        out1(o, run - 3);
+    } else {
+        out1(o, 0);
+        out_ext(o, run - 18);
+    }
+    for (uint32_t i = 0; i < run; i++)
+        out1(o, lit[i]);
+}
+
+/* a match; its byte that holds the state (the following literals) goes to *state */
+static void out_match(struct lz_out *o, uint32_t len, uint32_t dist, uint8_t **state)
+{
+    if (len <= 8 && dist <= 0x800) {
+        out1(o, (len - 1) << 5 | ((dist - 1) & 7) << 2);
+        *state = o->p - 1;
+        out1(o, (dist - 1) >> 3);
+        return;
+    }
+    if (dist <= 0x4000) {
+        if (len - 2 <= 31) {
+            out1(o, 32 | (len - 2));
+        } else {
+            out1(o, 32);
+            out_ext(o, len - 2 - 31);
+        }
+        out1(o, ((dist - 1) << 2) & 0xFF);
+        *state = o->p - 1;
+        out1(o, (dist - 1) >> 6);
+        return;
+    }
+    uint32_t d = dist - 0x4000;
+    if (len - 2 <= 7) {
+        out1(o, 16 | (d >> 11 & 8) | (len - 2));
+    } else {
+        out1(o, 16 | (d >> 11 & 8));
+        out_ext(o, len - 2 - 7);
+    }
+    out1(o, ((d & 0x3FFF) << 2) & 0xFF);
+    *state = o->p - 1;
+    out1(o, (d & 0x3FFF) >> 6);
+}
+
+uint32_t lzo1x_compress(const uint8_t *src, uint32_t n, uint8_t *dst, uint32_t max)
+{
+    struct lz_out o = { dst, dst + max, 0 };
+    uint8_t dummy = 0, *state = &dummy;
+    uint32_t i = 0, lit = 0;
+    int first = 1;
+    memset(lz_table, 0xFF, sizeof lz_table);
+    while (i + MIN_MATCH <= n) {
+        uint32_t h = hash3(src + i), cand = lz_table[h];
+        lz_table[h] = (uint16_t)i;
+        uint32_t len = 0, dist = i - cand;
+        if (cand != 0xFFFFu && cand < i && dist <= MAX_DIST) {
+            while (i + len < n && src[cand + len] == src[i + len])
+                len++;
+        }
+        /* worth it: 2 bytes for a short M2, 3 or more for the others */
+        int ok = len >= MIN_MATCH && (len >= 4 || dist <= 0x800);
+        if (!ok) {
+            i++;
+            continue;
+        }
+        out_literals(&o, src + lit, i - lit, state, first);
+        first = 0;
+        state = &dummy;
+        out_match(&o, len, dist, &state);
+        for (uint32_t k = 1; k < len && i + k + MIN_MATCH <= n; k++)
+            lz_table[hash3(src + i + k)] = (uint16_t)(i + k);
+        i += len;
+        lit = i;
+    }
+    out_literals(&o, src + lit, n - lit, state, first);
+    out1(&o, 0x11);
+    out1(&o, 0);
+    out1(&o, 0);
+    return o.full ? 0 : (uint32_t)(o.p - dst);
 }

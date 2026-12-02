@@ -168,11 +168,19 @@ int link_send_raw(const void *msg, uint32_t len, int flag)
     return 0;
 }
 
+#define LZO_MIN_COMPRESS 512                /* payload bytes */
+
 int link_send(uint32_t cmd, const void *payload, uint32_t n)
 {
     if (n + n / 255 + 21 + 8 > LINK_MAX)
         return -1;
-    uint32_t z = lzo1x_store(payload, n, lk.zbuf + 8);
+    /* the fork: the big payloads (preset dumps, the global block, waveod's own answers) compressed, so transfers
+       are smaller and their sizes follow the content as with the original's miniLZO; the short ones stay literal
+       runs, byte for byte what the original's editors read at fixed places (miniLZO finds nothing in them
+       either) */
+    uint32_t z = n >= LZO_MIN_COMPRESS ? lzo1x_compress(payload, n, lk.zbuf + 8, n + n / 255 + 21) : 0;
+    if (!z)
+        z = lzo1x_store(payload, n, lk.zbuf + 8);
     memcpy(lk.zbuf, &cmd, 4);
     memcpy(lk.zbuf + 4, &z, 4);
     return link_send_raw(lk.zbuf, z + 8, LINK_DATA);
