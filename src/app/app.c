@@ -62,8 +62,11 @@ void app_init(void)
     input_init();
     int boot = rig_init(&rig, recovery_avoid());
     int started_safe = boot == 1;
-    struct lib_entry cab;                   /* Lab8's Cab module brings its own mic (Mic Type, Position X / Y / Z) */
-    settings_set_cab_default(lib_entry(&rig.cat.lib, MENU_CAB, 0, &cab) == 0 && cab.nparams > 3);
+    /* waveod's Cab / IR engine unless the user chose the original's, on a Lab8 base too: its 30 KB state against
+       the Lab8 Cab module's 73 KB lets 6 Cabs into the 192 KB state pool instead of 2, every factory preset fits
+       beside a heavy preset's spillover tail, and its virtual mic stands in for the Lab8 module's X / Y / Z
+       (measured on the host and in the emulator, 2026-12-02; firmware/docs/migracao-waveod.md) */
+    settings_set_cab_default(0);
     settings_load(&settings, &rig.src);
     i18n_set(settings.language);
     boot_texts(boot);
