@@ -89,6 +89,10 @@
  *   0x1F000021 screen  {u32 first row, u32 rows}                 -> {u32 first row, u32 rows, the pixels row by
  *                                                                     row, u32 0x00RRGGBB each}; at most 4 rows a
  *                                                                     message (the picture last shown)
+ *   0x1F000022 put_lab8 {u32 index, u32 n, a record of our Lab8 (0x48C .. 0x54C bytes: the original's preset and
+ *                        its extras)}                            -> {u32 index, i32 error}; the fork's: read like a
+ *                                                                     record of the original's store (fw/lab8_import.h:
+ *                                                                     scenes, CTRL 5 / 6, paths) and stored as put
  *
  * origin: enum preset_origin (0 user, 1 factory, 2 empty); place: enum preset_place (0 waveod's record, 1 the
  * original's preset, 2 empty). Errors are presets_store's.
@@ -98,6 +102,7 @@
 #include "engine/drums.h"
 #include "engine/latency.h"
 #include "fw/bytes.h"
+#include "fw/lab8_import.h"
 #include "fw/crc32.h"
 #include "fw/ir_fs.h"
 #include "fw/library.h"
@@ -592,6 +597,28 @@ static void put(const struct msg *m)
     answer(m->cmd, 2, index, 0, err);
 }
 
+static void put_lab8(const struct msg *m)
+{
+    static uint8_t rec[PRESET_RECORD_SIZE + 0xC0] SDRAM_BSS;
+    struct rig *r = srv.rig;
+    uint32_t index = msg_word(m, 2), n = msg_word(m, 3);
+    int err = -10;
+    if (index < PRESET_COUNT && n >= PRESET_RECORD_SIZE && n <= sizeof rec && 16 + n <= m->len) {
+        memset(rec, 0xFF, sizeof rec);
+        memcpy(rec, m->data + 16, n);
+        err = preset_decode(rec, &tmp) == 0 ? 0 : -12;
+        if (!err) {
+            lab8_import(rec, sizeof rec, &tmp, 0);
+            int flash = engine_flash_begin();   /* the audio plays on: nothing in it reads the flash */
+            err = presets_store(&r->src, (int)index, &tmp);
+            engine_flash_end(flash);
+        }
+        if (!err && (int)index == r->index)
+            rig_load(r, (int)index);
+    }
+    answer(m->cmd, 2, index, 0, err);
+}
+
 static void move_or_copy(const struct msg *m, int move)
 {
     struct rig *r = srv.rig;
@@ -662,6 +689,7 @@ void msg_waveod(const struct msg *m){
     case CMD_WV_LIST: list(m); break;
     case CMD_WV_GET: get(m); break;
     case CMD_WV_PUT: put(m); break;
+    case CMD_WV_PUT_LAB8: put_lab8(m); break;
     case CMD_WV_LOAD:
         if (msg_word(m, 2) < PRESET_COUNT)
             rig_load(srv.rig, (int)msg_word(m, 2));

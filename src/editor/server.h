@@ -62,6 +62,7 @@
 /* protocol 15: the controls driven from the computer, the picture on the display (wv_msgs.c) */
 #define CMD_WV_CONTROLS     0x1F000020u
 #define CMD_WV_SCREEN       0x1F000021u
+#define CMD_WV_PUT_LAB8     0x1F000022u     /* the fork's: a preset record of our Lab8 (.labprst v1) */
 #define WV_CHUNK            0x2000u         /* the largest flash read; room for any answer */
 #define WV_EDITED           0xFFFFu         /* get: the edited preset */
 
