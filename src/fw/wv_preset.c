@@ -7,6 +7,7 @@
 #define VERSION 1
 
 enum { T_NAME = 1, T_STYLE, T_MAIN, T_SLOT, T_QK, T_EXP, T_CTRL, T_FS, T_ROUTE, T_SCENES, T_CONTROLS, T_MODS };
+enum { T_CTRL56 = 32 };                     /* the fork's chunks (upstream readers skip them) */
 #define MOD_BYTES 32                        /* a modulator in T_MODS */
 
 struct writer {
@@ -242,6 +243,14 @@ int wvp_encode(const struct preset *p, uint8_t *out, unsigned max)
             for (int n = 0; n < SCENE_COUNT; n++)
                 putf(&w, sc->param[i].value[n]);
         }
+        close_chunk(&w, b);
+    }
+
+    /* the fork's CTRL 5 / 6: {u16 mask 5, u16 mask 6} */
+    if (p->ctrl56[0] || p->ctrl56[1]) {
+        b = open_chunk(&w, T_CTRL56);
+        put16(&w, p->ctrl56[0]);
+        put16(&w, p->ctrl56[1]);
         close_chunk(&w, b);
     }
 
@@ -491,6 +500,12 @@ int wvp_decode(const uint8_t *in, unsigned len, struct preset *out)
             break;
         case T_CONTROLS:
             controls = decode_controls(b, n, &out->controls);
+            break;
+        case T_CTRL56:
+            if (n >= 4) {
+                out->ctrl56[0] = (uint16_t)(rd16(b) & 0xFFF);
+                out->ctrl56[1] = (uint16_t)(rd16(b + 2) & 0xFFF);
+            }
             break;
         case T_MODS:
             for (unsigned at = 0; at + MOD_BYTES <= n; at += MOD_BYTES) {

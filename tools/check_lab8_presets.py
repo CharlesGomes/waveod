@@ -9,7 +9,7 @@ store and writes it as record 2 (place 01A). The firmware then starts on that st
 the preset is read (get, describe), loaded and played:
 
   - six scenes, two scene parameters, scene 1 active;
-  - CTRL 5 on stomp A = two block links, scene mode D and BANK + = block links;
+  - CTRL 5 on stomp A, scene mode D = a block, BANK + = CTRL 6 (the fork runs CTRL 5 / 6 with the preset's masks);
   - parallel routing;
   - it loads and plays without a fault.
 """
@@ -33,7 +33,8 @@ from waveod_studio.protocol import Pedal                    # noqa: E402
 
 CK_A, CK_D, CK_BANK_UP = 0, 3, 5
 CM_STOMP, CM_SCENE = 2, 4
-CA_BLOCK = 2
+CA_FN, CA_BLOCK = 1, 2
+FSF_CTRL5, FSF_CTRL6 = 0x24, 0x25
 
 
 def record(fw):
@@ -76,10 +77,12 @@ def main():
 
     table, blocks = p.describe(0)
 
-    def has(key, mode, slot):
-        return any(l.key == key and l.modes & mode and l.action == CA_BLOCK and l.slot == slot for l in table.links)
-    cb.check(has(CK_A, CM_STOMP, s0) and has(CK_A, CM_STOMP, s1), 'stomp A = CTRL 5 = blocks %d, %d' % (s0, s1))
-    cb.check(has(CK_D, CM_SCENE, s1) and has(CK_BANK_UP, CM_SCENE, s1), 'scene mode D, BANK + = block %d' % s1)
+    def has(key, mode, action, slot=None, arg=None):
+        return any(l.key == key and l.modes & mode and l.action == action and (slot is None or l.slot == slot)
+                   and (arg is None or l.arg == arg) for l in table.links)
+    cb.check(has(CK_A, CM_STOMP, CA_FN, arg=FSF_CTRL5), 'stomp A = CTRL 5 (the fork runs it)')
+    cb.check(has(CK_D, CM_SCENE, CA_BLOCK, slot=s1) and has(CK_BANK_UP, CM_SCENE, CA_FN, arg=FSF_CTRL6),
+             'scene mode D = block %d, BANK + = CTRL 6' % s1)
 
     play = cb.Player(w)
     p.put(cb.EMPTY, cb.empty(data))

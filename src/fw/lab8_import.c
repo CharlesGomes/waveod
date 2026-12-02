@@ -29,33 +29,6 @@ static int ctl1_masks(const uint8_t *rec, uint16_t mask[2])
     return 1;
 }
 
-/* every link of CTRL 5 / 6 (a function waveod does not have) -> a block link per member, same key and mode */
-static int convert_ctrl56(struct preset *p, const uint16_t mask[2])
-{
-    struct preset_controls *c = &p->controls;
-    int done = 0;
-    for (int i = c->count - 1; i >= 0; i--) {
-        struct control l = c->c[i];
-        if (l.action != CA_FN || (l.arg != LAB8_FSF_CTRL5 && l.arg != LAB8_FSF_CTRL6))
-            continue;
-        preset_control_remove(c, i);
-        uint16_t m = mask[l.arg - LAB8_FSF_CTRL5];
-        for (int pos = 0; pos < p->count; pos++) {
-            int slot = p->order[pos];
-            if (slot < 0 || slot >= PRESET_SLOTS || p->slot[slot].menu < 0 || !(m >> slot & 1))
-                continue;
-            struct control b = l;
-            b.action = CA_BLOCK;
-            b.slot = (int8_t)slot;
-            b.arg = 0;
-            b.off = b.on = 0.0f;
-            preset_control_add(c, &b);
-        }
-        done++;
-    }
-    return done;
-}
-
 /* ---------------------------------------------------------------- scenes */
 
 /* knob position of parameter `k` (library order) of a slot, or -1 */
@@ -378,10 +351,11 @@ int lab8_import(const uint8_t *rec, unsigned len, struct preset *p, struct lab8_
     }
     uint16_t mask[2];
     if (len >= PRESET_RECORD_SIZE && ctl1_masks(rec, mask)) {
-        int n = convert_ctrl56(p, mask);
+        p->ctrl56[0] = mask[0];                     /* the keys keep FSF_CTRL5 / 6: the fork runs them */
+        p->ctrl56[1] = mask[1];
         if (rep)
-            rep->ctrl56 = (uint8_t)n;
-        any |= n > 0;
+            rep->ctrl56 = 1;
+        any |= mask[0] || mask[1];
     }
     return any;
 }

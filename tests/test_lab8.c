@@ -9,6 +9,7 @@
 #include "fw/lab8_import.h"
 #include "fw/library.h"
 #include "fw/presets.h"
+#include "fw/wv_preset.h"
 #include "model/route.h"
 #include "platform/flash.h"
 #include "test.h"
@@ -153,21 +154,21 @@ void test_lab8(void)
     struct lab8_report rep;
     CHECK(lab8_import(rec, REC_SIZE, &q, &rep) == 1, "imported");
 
-    /* CTRL 5 / 6 */
-    CHECK(rep.ctrl56 == 2, "CTRL 5 / 6 links converted: %d", rep.ctrl56);
-    CHECK(find_link(&q.controls, CK_A, CM_STOMP, CA_BLOCK, s0) && find_link(&q.controls, CK_A, CM_STOMP, CA_BLOCK, s1),
-          "stomp A = CTRL 5 = blocks %d and %d", s0, s1);
-    int fn_left = 0;
+    /* CTRL 5 / 6: the fork runs them (FSF_CTRL5 / 6 on the keys, the masks in ctrl56) */
+    CHECK(rep.ctrl56 == 1 && q.ctrl56[0] == (uint16_t)(1u << s0 | 1u << s1) && q.ctrl56[1] == (uint16_t)(1u << s1),
+          "CTRL 5 / 6 masks %#x / %#x", q.ctrl56[0], q.ctrl56[1]);
+    int fn5 = 0;
     for (int i = 0; i < q.controls.count; i++)
-        fn_left += q.controls.c[i].action == CA_FN &&
-                   (q.controls.c[i].arg == LAB8_FSF_CTRL5 || q.controls.c[i].arg == LAB8_FSF_CTRL6);
-    CHECK(!fn_left, "no CTRL 5 / 6 function left");
+        fn5 += q.controls.c[i].key == CK_A && (q.controls.c[i].modes & CM_STOMP) && q.controls.c[i].action == CA_FN &&
+               q.controls.c[i].arg == LAB8_FSF_CTRL5;
+    CHECK(fn5 == 1, "stomp A keeps CTRL 5");
 
     /* scene keys */
     CHECK(rep.roles == 2, "scene keys with a function: %d", rep.roles);
     CHECK(find_link(&q.controls, CK_D, CM_SCENE, CA_BLOCK, s1) && !find_link(&q.controls, CK_D, CM_SCENE, CA_SCENE, -1),
           "scene mode D = block %d instead of scene 4", s1);
-    CHECK(find_link(&q.controls, CK_BANK_UP, CM_SCENE, CA_BLOCK, s1), "scene mode BANK + = CTRL 6 = block %d", s1);
+    const struct control *f6 = find_link(&q.controls, CK_BANK_UP, CM_SCENE, CA_FN, -1);
+    CHECK(f6 && f6->arg == LAB8_FSF_CTRL6, "scene mode BANK + = CTRL 6");
 
     /* scenes */
     const struct preset_scenes *sc = &q.scenes;
@@ -204,6 +205,15 @@ void test_lab8(void)
     route_counts(&q, counts);
     CHECK(counts[ROUTE_PRE] == 2 && counts[ROUTE_A] == 3 && counts[ROUTE_B] == nb && counts[ROUTE_POST] == 0,
           "the engine's lanes %d / %d / %d / %d", counts[0], counts[1], counts[2], counts[3]);
+
+    /* the masks go through waveod's format (the fork's chunk 32) */
+    {
+        static uint8_t buf[WVP_MAX];
+        static struct preset back;
+        int n = wvp_encode(&q, buf, sizeof buf);
+        CHECK(n > 0 && wvp_decode(buf, (unsigned)n, &back) == 0 && back.ctrl56[0] == q.ctrl56[0] &&
+              back.ctrl56[1] == q.ctrl56[1], "CTRL 5 / 6 masks kept by waveod's format");
+    }
 
     /* a damaged blob is ignored; the record alone is the original's preset with CTRL 5 / 6 */
     b[20] ^= 1;

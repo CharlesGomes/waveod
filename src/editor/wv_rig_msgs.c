@@ -26,6 +26,7 @@
 #include "editor/server.h"
 #include "fw/bytes.h"
 #include "fw/catalog.h"
+#include "fw/wv_preset.h"
 #include "model/param_format.h"
 #include "model/rig.h"
 #include "model/route.h"
@@ -59,6 +60,8 @@ enum edit_op {
                            EDIT_SAVE */
     /* the fork's */
     EDIT_FS_MODE,       /* the footswitch mode a (0 preset, 1 stomp, 2 scene), as the mode menu sets it */
+    EDIT_CTRL56,        /* CTRL a + 5 (a = 0 / 1) switches the blocks of mask b (bit = slot) */
+    EDIT_CONTROLS,      /* the edited preset's control table: its chunk (fw/wv_preset.h: u8 11, u16 n, body) after v */
 };
 
 /* the text after v ({u8 n, n bytes}) into out, at most max characters */
@@ -183,6 +186,8 @@ static void rig_state(const struct msg *m)
         btext(name);
     }
     b8(r->fs_mode);                         /* the footswitch mode (0 preset, 1 stomp, 2 scene) */
+    b16(p->ctrl56[0]);                      /* the CTRL 5 / 6 masks (bit = slot) */
+    b16(p->ctrl56[1]);
     reply(m->cmd, buf, at);
 }
 
@@ -343,6 +348,25 @@ static void edit(const struct msg *m)
         res = a >= 0 && a < PRESET_SLOTS && rig_slot_used(r, a) && b >= 0 && b < rig_param_count(r, a)
                   ? rig_scene_param_toggle(r, a, b) : -21;
         break;
+    case EDIT_CTRL56:
+        if (a >= 0 && a <= 1) {
+            r->preset.ctrl56[a] = (uint16_t)(b & 0xFFF);
+            rig_set_dirty(r, 1);
+            res = 0;
+        }
+        break;
+    case EDIT_CONTROLS: {
+        static struct preset_controls c SDRAM_BSS;
+        if (m->len > 28 && wvp_decode_controls(m->data + 28, m->len - 28, &c) == 0) {
+            r->preset.controls = c;
+            memset(r->midi_sent, 0, sizeof r->midi_sent);
+            rig_set_dirty(r, 1);
+            res = 0;
+        } else {
+            res = -12;
+        }
+        break;
+    }
     case EDIT_FS_MODE:
         if (a >= 0 && a <= 2) {
             r->fs_mode_request = (int8_t)a;     /* ui_tick applies it (the footswitches live in the UI) */

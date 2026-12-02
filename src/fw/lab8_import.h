@@ -2,9 +2,9 @@
  * Presets saved by our Lab8-based firmware (the original's app with binary patches and a C extension), read into
  * waveod's model when they are loaded from the original's record store:
  *
- *   - CTRL 5 / CTRL 6 (the Lab8's footswitch functions 0x24 / 0x25): their block masks, a "CTL1" field the Lab8
- *     writes in the record's padding at +0x3E2 ({'C','T','L','1', u16 + u8 = 24-bit mask, u8 check}; bits 0-11
- *     CTRL 5, 12-23 CTRL 6, bit i = slot i), become block links on the keys that had the function;
+ *   - CTRL 5 / CTRL 6 (the Lab8's footswitch functions 0x24 / 0x25, the fork's FSF_CTRL5 / 6): their block masks,
+ *     a "CTL1" field the Lab8 writes in the record's padding at +0x3E2 ({'C','T','L','1', u16 + u8 = 24-bit mask,
+ *     u8 check}; bits 0-11 CTRL 5, 12-23 CTRL 6, bit i = slot i), become the preset's `ctrl56`;
  *   - our six scenes ("SCN3", the record's 192 bytes after the 0x48C image, firmware/ext/src/scenes.c in the
  *     project that forked waveod): each scene's blocks on and the parameters that differ from the saved image
  *     become waveod's scenes (scene parameters by knob position); the footswitch function of each scene key
@@ -20,11 +20,11 @@
 #include "fw/preset_format.h"
 #include <stdint.h>
 
-#define LAB8_FSF_CTRL5 0x24
-#define LAB8_FSF_CTRL6 0x25
+#define LAB8_FSF_CTRL5 FSF_CTRL5
+#define LAB8_FSF_CTRL6 FSF_CTRL6
 
 struct lab8_report {
-    uint8_t ctrl56;             /* footswitch links of CTRL 5 / 6 converted */
+    uint8_t ctrl56;             /* the CTRL 5 / 6 masks were read */
     uint8_t scenes;             /* scenes captured in the record (0 = no SCN3 blob read) */
     uint8_t params;             /* scene parameters taken */
     uint8_t params_dropped;     /* scene parameters past SCENE_PARAMS */

@@ -195,6 +195,12 @@ static void run(struct ui_ctx *ui, int fn)
     } else if (fn >= FSF_SLOT1 && fn <= FSF_SLOT12) {
         rig_toggle(r, fn - FSF_SLOT1);
         ui_changed();
+    } else if (fn == FSF_CTRL5 || fn == FSF_CTRL6) {    /* the fork's: each block of the mask flips, like our Lab8 */
+        uint16_t mask = r->preset.ctrl56[fn - FSF_CTRL5];
+        for (int s = 0; s < PRESET_SLOTS; s++)
+            if (mask >> s & 1 && rig_slot_used(r, s))
+                rig_toggle(r, s);
+        ui_changed();
     }
 }
 

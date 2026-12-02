@@ -45,6 +45,7 @@ enum fs_function {
     FSF_BANK_UP = 9, FSF_BANK_DOWN = 10, FSF_PRESET_UP = 11, FSF_PRESET_DOWN = 12, FSF_PRESET_A = 13,
     FSF_PRESET_D = 16, FSF_BANK_MENU = 17, FSF_DRUM_NEXT = 18, FSF_DRUM_PREV = 19, FSF_EXP_AB = 20,
     FSF_MODE = 23, FSF_SLOT1 = 24, FSF_SLOT12 = 35,
+    FSF_CTRL5 = 36, FSF_CTRL6 = 37,                 /* the fork's (our Lab8's 0x24 / 0x25): CTRL 5 / 6, `ctrl56` */
 };
 
 struct exp_target {
@@ -262,6 +263,8 @@ struct preset {
     struct preset_scenes scenes;
     struct preset_controls controls;
     struct preset_mods mods;            /* waveod's modulators (chunk 12) */
+    uint16_t ctrl56[2];                 /* the fork's CTRL 5 / 6 (FSF_CTRL5 / 6): the blocks each one switches, bit = slot
+                                           (our Lab8's "CTL1" masks; chunk 32 of waveod's format) */
     uint8_t raw[PRESET_RECORD_SIZE];    /* the stored record, for the fields not decoded */
 };
 
