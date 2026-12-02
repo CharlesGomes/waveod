@@ -171,6 +171,7 @@ int rig_init(struct rig *r, int avoid)
 {
     rig_listener keep = r->listener;
     memset(r, 0, sizeof *r);
+    r->fs_mode_request = -1;
     r->listener = keep;
     int err = catalog_open(&r->cat);
     presets_open(&r->src);

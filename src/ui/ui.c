@@ -700,6 +700,13 @@ void ui_input(const struct input_event *ev)
 void ui_tick(void)
 {
     uint32_t now = time_ms();
+    if (ctx.rig->fs_mode_request >= 0) {          /* asked over the editor protocol (EDIT_FS_MODE) */
+        int mode = ctx.rig->fs_mode_request;
+        ctx.rig->fs_mode_request = -1;
+        ui_set_mode(mode);
+        ui_changed();
+    }
+    ctx.rig->fs_mode = (uint8_t)footswitch_mode(&ctx);
     if (boot_done()) {
         lv_screen_load_anim(roots[ctx.current], LV_SCR_LOAD_ANIM_FADE_IN, 400, 0, true);
         if (pending_notice[0]) {

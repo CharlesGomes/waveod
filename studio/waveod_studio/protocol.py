@@ -498,6 +498,9 @@ class Pedal:
                      type=r.text())
             blocks.append(b)
         out['blocks'] = blocks
+        if r.left():                                # the scene count, then the names past the fourth
+            count = r.u8()
+            out['scene']['names'] += [r.text() for _ in range(max(0, count - 4))]
         return out
 
     def block(self, slot):

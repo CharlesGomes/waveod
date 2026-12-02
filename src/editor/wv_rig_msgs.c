@@ -57,6 +57,8 @@ enum edit_op {
     /* protocol 12 */
     EDIT_NAME,          /* the edited preset's name, {u8 n, n bytes} after v, as the save screen's NOME: written by
                            EDIT_SAVE */
+    /* the fork's */
+    EDIT_FS_MODE,       /* the footswitch mode a (0 preset, 1 stomp, 2 scene), as the mode menu sets it */
 };
 
 /* the text after v ({u8 n, n bytes}) into out, at most max characters */
@@ -145,7 +147,9 @@ static void rig_state(const struct msg *m)
     b8((uint32_t)rig_scene_active(r));
     b8((uint32_t)rig_scene_editing(r));
     btext(p->name);
-    for (int n = 0; n < SCENE_COUNT; n++) {
+    /* the first four scenes' names here (the layout of protocol 8); scenes 5 and 6 after the blocks, where readers of
+       four scenes stop reading */
+    for (int n = 0; n < 4 && n < SCENE_COUNT; n++) {
         char name[SCENE_NAME_LEN + 1];
         rig_scene_name(r, n, name);
         btext(name);
@@ -172,6 +176,13 @@ static void rig_state(const struct msg *m)
         btext(type_of(ps->menu, &item));
         buf[count_at]++;
     }
+    b8(SCENE_COUNT);                        /* the scene count, then the names past the fourth */
+    for (int n = 4; n < SCENE_COUNT; n++) {
+        char name[SCENE_NAME_LEN + 1];
+        rig_scene_name(r, n, name);
+        btext(name);
+    }
+    b8(r->fs_mode);                         /* the footswitch mode (0 preset, 1 stomp, 2 scene) */
     reply(m->cmd, buf, at);
 }
 
@@ -331,6 +342,12 @@ static void edit(const struct msg *m)
     case EDIT_SCENE_PARAM:
         res = a >= 0 && a < PRESET_SLOTS && rig_slot_used(r, a) && b >= 0 && b < rig_param_count(r, a)
                   ? rig_scene_param_toggle(r, a, b) : -21;
+        break;
+    case EDIT_FS_MODE:
+        if (a >= 0 && a <= 2) {
+            r->fs_mode_request = (int8_t)a;     /* ui_tick applies it (the footswitches live in the UI) */
+            res = 0;
+        }
         break;
     default: break;
     }
