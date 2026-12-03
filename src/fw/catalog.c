@@ -1,5 +1,6 @@
 #include "fw/catalog.h"
 #include "engine/blocks.h"
+#include "engine/cabir.h"
 #include "fw/flash_map.h"
 #include "fw/wv_library.h"
 #include "fw/ir_fs.h"
@@ -135,7 +136,7 @@ int catalog_item(const struct catalog *c, int menu, int index, struct catalog_it
             if (lib_entry(&c->wvl, menu, wv_index(c, menu, index - n - b), &out->engine) != 0)
                 return -1;
             out->id = out->engine.id;
-            out->nparams = out->engine.nparams;
+            out->nparams = out->entry_nparams = out->engine.nparams;
             strncpy(out->name, out->engine.name, sizeof out->name - 1);
             return 0;
         }
@@ -148,7 +149,7 @@ int catalog_item(const struct catalog *c, int menu, int index, struct catalog_it
             out->engine.link_id = -1;
             out->engine.name = d->name;
             out->engine.category = d->category;
-            out->nparams = d->nparams;
+            out->nparams = d->nparams;              /* no entry: entry_nparams 0 */
             strncpy(out->name, d->name, sizeof out->name - 1);
             return 0;
         }
@@ -156,7 +157,8 @@ int catalog_item(const struct catalog *c, int menu, int index, struct catalog_it
             return -1;
         out->id = out->engine.id;
         out->block = blocks_replacement(menu);      /* waveod's code in place of the original's module */
-        out->nparams = out->engine.nparams + (out->block ? out->block->nparams : 0);
+        out->entry_nparams = out->engine.nparams;
+        out->nparams = out->entry_nparams + (out->block ? out->block->nparams : 0);
         strncpy(out->name, out->engine.name, sizeof out->name - 1);
         return 0;
     }
@@ -175,7 +177,10 @@ int catalog_item(const struct catalog *c, int menu, int index, struct catalog_it
     } else {
         out->block = blocks_engine(menu, 0);
     }
-    out->nparams = out->engine.nparams + (out->block ? out->block->nparams : 0);
+    out->entry_nparams = out->engine.nparams;
+    if (out->block && out->block == blocks_engine(menu, 1) && out->entry_nparams > CABIR_ENTRY_PARAMS)
+        out->entry_nparams = CABIR_ENTRY_PARAMS;    /* a Lab8 entry's own mic: its module does not run */
+    out->nparams = out->entry_nparams + (out->block ? out->block->nparams : 0);
     return 0;
 }
 
@@ -183,9 +188,9 @@ int catalog_param(const struct catalog_item *item, int k, struct lib_param *out)
 {
     if (k < 0 || k >= item->nparams)
         return -1;
-    if (k < item->engine.nparams)
+    if (k < item->entry_nparams)
         return lib_param(&item->engine, k, out);
-    return blocks_param(item->block, k - item->engine.nparams, out);
+    return blocks_param(item->block, k - item->entry_nparams, out);
 }
 
 static int find_item(const struct catalog *c, int menu, uint32_t id)

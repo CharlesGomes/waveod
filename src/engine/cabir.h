@@ -27,6 +27,10 @@
 #define CABIR_SPEC      (CABIR_LEN / CABIR_MIN_BLOCK * (CABIR_MIN_BLOCK + 1) * 2)   /* floats of all partitions */
 
 enum { CABIR_KNOB_VOLUME = 1, CABIR_KNOB_LOW_CUT = 5, CABIR_KNOB_HIGH_CUT = 6 };
+/* The library entry's parameters the engine reads: its first three (VOLUME, LOW CUT, HIGH CUT, the knobs above). A
+   Lab8 entry has four more for its own module's mic (Mic Type, Position X / Y / Z), which this engine does not run:
+   the catalog leaves them out while it runs the item (fw/catalog.c), the virtual mic's come right after. */
+#define CABIR_ENTRY_PARAMS 3
 
 struct cabir {
     const int32_t *ir;                          /* the flash data (0 = silence, as the original with no data) */

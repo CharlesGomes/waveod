@@ -149,8 +149,11 @@ static void test_catalog(void)
     if (catalog_count(&cat, MENU_CAB) > 0) {
         struct catalog_item cab;
         catalog_item(&cat, MENU_CAB, 0, &cab);
-        CHECK(cab.block && cab.block->flags & WVFX_ENGINE && cab.nparams == cab.engine.nparams + cab.block->nparams,
-              "Cab item 0: the entry's %d parameters, then the engine block's", cab.engine.nparams);
+        int shown = cab.engine.nparams < CABIR_ENTRY_PARAMS ? cab.engine.nparams : CABIR_ENTRY_PARAMS;
+        CHECK(cab.block && cab.block->flags & WVFX_ENGINE && cab.entry_nparams == shown &&
+              cab.nparams == shown + cab.block->nparams,
+              "Cab item 0: the entry's %d parameters the engine reads (of %d), then the engine block's", shown,
+              cab.engine.nparams);
         cabir_set_in_use(0);
         catalog_item(&cat, MENU_CAB, 0, &cab);
         CHECK(!cab.block && cab.nparams == cab.engine.nparams, "Cab item 0 on the original's engine: its entry only");

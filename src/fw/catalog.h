@@ -35,10 +35,12 @@ struct catalog_item {
     struct lib_entry engine;        /* the library entry whose module runs the item and defines its knobs (for a
                                        built-in only id, name and category are set: elf 0, no parameters) */
     const struct wvfx_desc *block;  /* the block of waveod's that runs it instead, or 0 */
-    int nparams;                    /* the entry's parameters, then the block's (catalog_param) */
+    int entry_nparams;              /* the entry's parameters shown: all of them, but the Cab / IR engine's first three
+                                       (engine/cabir.h CABIR_ENTRY_PARAMS) when it runs the item */
+    int nparams;                    /* those, then the block's (catalog_param) */
 };
 
-/* Parameter k (0..nparams-1) of an item: the library entry's, then its block's. 0 = there is one. */
+/* Parameter k (0..nparams-1) of an item: the library entry's shown ones, then its block's. 0 = there is one. */
 int catalog_param(const struct catalog_item *item, int k, struct lib_param *out);
 
 enum resolve_result { RESOLVE_EXACT = 0, RESOLVE_FALLBACK = 1, RESOLVE_MISSING = 2, RESOLVE_INVALID = -1 };

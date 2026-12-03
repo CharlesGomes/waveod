@@ -3,13 +3,17 @@
  * writes one (0x54C bytes: CTRL 5 / 6 masks in "CTL1", six scenes, scene-key functions and a parallel config in
  * "SCN3"), decoded and imported, against what waveod's model must then hold.
  */
+#include "engine/cabir.h"
+#include "engine/cabmic.h"
 #include "fw/bytes.h"
+#include "fw/catalog.h"
 #include "fw/crc32.h"
 #include "fw/flash_map.h"
 #include "fw/lab8_import.h"
 #include "fw/library.h"
 #include "fw/presets.h"
 #include "fw/wv_preset.h"
+#include "model/rig.h"
 #include "model/route.h"
 #include "platform/flash.h"
 #include "test.h"
@@ -73,8 +77,58 @@ static const struct control *find_link(const struct preset_controls *c, int key,
     return 0;
 }
 
+/* A Lab8 Cab entry has its own module's mic (Mic Type, Position X / Y / Z) after VOLUME, LOW CUT and HIGH CUT. On
+   waveod's Cab / IR engine that module does not run: the item shows the three it reads, then the virtual mic;
+   on the original's engine the entry's seven. A Cab placed keeps the Lab8 mic's defaults for the original's. */
+static void test_lab8_cab_params(void)
+{
+    static struct catalog cat;
+    if (catalog_open(&cat) != 0)
+        return;
+    struct lib_entry e;
+    if (lib_entry(&cat.lib, MENU_CAB, 0, &e) != 0 || e.nparams <= CABIR_ENTRY_PARAMS)
+        return;                             /* the original's library: its Cab entry has just the three */
+    CHECK(e.nparams == 7, "the Lab8 Cab entry: %d parameters", e.nparams);
+    for (int engine = 1; engine >= 0; engine--) {
+        cabir_set_in_use(engine);
+        struct catalog_item it;
+        CHECK(catalog_item(&cat, MENU_CAB, 0, &it) == 0, "Cab 1");
+        struct lib_param p;
+        int idx[16] = {0}, n = it.nparams;
+        for (int k = 0; k < n && k < 16; k++)
+            idx[k] = catalog_param(&it, k, &p) == 0 ? p.idx : -1;
+        if (engine) {
+            CHECK(it.entry_nparams == CABIR_ENTRY_PARAMS && n == CABIR_ENTRY_PARAMS + CABMIC_PARAMS,
+                  "waveod's engine: the entry's three, then the mic (%d + %d)", it.entry_nparams, n - it.entry_nparams);
+            CHECK(idx[0] == CABIR_KNOB_VOLUME && idx[1] == CABIR_KNOB_LOW_CUT && idx[2] == CABIR_KNOB_HIGH_CUT,
+                  "the three the engine reads: knobs %d %d %d", idx[0], idx[1], idx[2]);
+            CHECK(idx[3] == CABMIC_KNOB_POSITION && idx[6] == CABMIC_KNOB_TYPE, "then the mic: knobs %d .. %d",
+                  idx[3], idx[6]);
+        } else {
+            CHECK(!it.block && it.entry_nparams == 7 && n == 7, "the original's engine: the entry's seven (%d)", n);
+        }
+    }
+
+    cabir_set_in_use(1);
+    static struct rig r;                    /* a Cab placed on waveod's engine keeps the Lab8 mic's defaults */
+    rig_init(&r, RIG_AVOID_NONE);
+    int placed = -1;
+    for (int cell = 0; cell < PRESET_SLOTS && placed < 0; cell++)
+        placed = rig_place(&r, cell, MENU_CAB, 0);
+    if (placed >= 0) {
+        struct lib_param p;
+        int kept = 1;
+        for (int k = 3; k < e.nparams; k++)
+            kept &= lib_param(&e, k, &p) == 0 && r.preset.slot[placed].knobs[p.idx] == p.def;
+        CHECK(kept, "a Cab placed keeps the Lab8 mic's defaults in its knobs");
+        CHECK(rig_mic_first(&r, placed) == CABIR_ENTRY_PARAMS, "the MIC screen's first parameter: %d",
+              rig_mic_first(&r, placed));
+    }
+}
+
 void test_lab8(void)
 {
+    test_lab8_cab_params();
     CHECK(lib_open(&lib, flash_ptr(FLASH_LIBRARY, 0x18), FLASH_LIBRARY_MAX) == 0, "effect library");
     struct preset_source src;
     presets_open(&src);

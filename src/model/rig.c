@@ -69,6 +69,10 @@ static void format_int(char *out, unsigned size, const char *fmt, int v)
 static void load_defaults(const struct catalog_item *item, int menu, float *knobs)
 {
     struct lib_param p;
+    /* the whole entry's, the ones the item leaves out too (a Lab8 Cab's own mic, for the original's engine) */
+    for (int k = 0; k < item->engine.nparams; k++)
+        if (lib_param(&item->engine, k, &p) == 0 && p.idx < PRESET_KNOBS)
+            knobs[p.idx] = p.def;
     for (int k = 0; k < item->nparams; k++)
         if (catalog_param(item, k, &p) == 0 && p.idx < PRESET_KNOBS)
             knobs[p.idx] = p.def;
@@ -264,7 +268,7 @@ int rig_mic_first(const struct rig *r, int slot)
     struct catalog_item item;
     if (rig_slot_item(r, slot, &item) != 0 || !item.block || !(item.block->flags & WVFX_ENGINE))
         return -1;                          /* the Cab / IR engine is the one engine block */
-    return item.engine.nparams;
+    return item.entry_nparams;
 }
 
 int rig_param_count(const struct rig *r, int slot)
