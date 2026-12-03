@@ -180,6 +180,19 @@ static void test_mic(const int32_t *ir)
     lp.min = 0, lp.max = CABMIC_TYPES;
     param_format(&lp, 1.0f, 0, text, sizeof text);
     CHECK(strcmp(text, "57 Dynamic") == 0, "mic type 1 shows \"%s\"", text);
+    /* the Lab8's mic types (tools/gen_cabmic_lab8.py): the 112, a kick drum mic, brings up the lows and takes off
+       the top; the U87 is darker than the median, the 58 brighter */
+    int t112 = -1, tu87 = -1, t58 = -1;
+    for (int t = 0; t < CABMIC_TYPES; t++) {
+        t112 = strcmp(cabmic_type_names[t], "112 Dynamic") == 0 ? t : t112;
+        tu87 = strcmp(cabmic_type_names[t], "U87 Condenser") == 0 ? t : tu87;
+        t58 = strcmp(cabmic_type_names[t], "58 Dynamic") == 0 ? t : t58;
+    }
+    CHECK(t112 > 0 && cabmic_type_curve[t112][3] > 4.0f && cabmic_type_curve[t112][25] < -4.0f,
+          "the 112: lows up, top down (%+.1f dB at 50 Hz, %+.1f at 8 kHz)", t112 > 0 ? cabmic_type_curve[t112][3] : 0.0f,
+          t112 > 0 ? cabmic_type_curve[t112][25] : 0.0f);
+    CHECK(tu87 > 0 && t58 > 0 && cabmic_type_curve[tu87][25] < 0.0f && cabmic_type_curve[t58][25] > 2.0f,
+          "the U87 darker, the 58 brighter at 8 kHz");
 
     /* a mic move while playing: after the crossfade the output is the one of an engine set up that way */
     enum { B = 64, N = 64 * 40 };

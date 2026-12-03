@@ -11,8 +11,8 @@ static const struct wvfx_param params[CABMIC_PARAMS] = {
     { "Mic Position", -100.0f, 100.0f, 5.0f, 0.0f, CABMIC_KNOB_POSITION, WVFX_FMT_SIGNED, 0, 0, 0, 0 },
     { "Mic Distance", -100.0f, 100.0f, 5.0f, 0.0f, CABMIC_KNOB_DISTANCE, WVFX_FMT_SIGNED, 0, 0, 0, 0 },
     { "Mic Angle", 0.0f, 45.0f, 1.0f, 0.0f, CABMIC_KNOB_ANGLE, WVFX_FMT_DEGREES, 0, 0, 0, 0 },
-    /* "Original", then cabmic_type_names (tests/test_cabir.c checks they match) */
-    { "Mic Type", 0.0f, (float)CABMIC_TYPES, 1.0f, 0.0f, CABMIC_KNOB_TYPE, 0, 0, 0, "Original\0" "57 Dynamic\0", 0 },
+    /* "Original", then cabmic_type_names (generated with them; tests/test_cabir.c checks they match) */
+    { "Mic Type", 0.0f, (float)CABMIC_TYPES, 1.0f, 0.0f, CABMIC_KNOB_TYPE, 0, 0, 0, cabmic_type_options, 0 },
 };
 
 static int init(void *state, void *buffer, const struct wvfx_env *env, const float *knobs)

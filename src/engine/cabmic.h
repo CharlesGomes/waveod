@@ -27,7 +27,8 @@
 #define CABMIC_POSITIONS    4
 #define CABMIC_DISTANCES    6
 #define CABMIC_REF          1                   /* position / distance step of a factory IR */
-#define CABMIC_TYPES        1                   /* mic types besides the captured one (tools/gen_cabmic.py --mics) */
+#define CABMIC_TYPES        9                   /* mic types besides the captured one: the 57 (tools/gen_cabmic.py
+                                                   --mics), then the Lab8 Cab module's (tools/gen_cabmic_lab8.py) */
 #define CABMIC_PARAMS       4                   /* knobs of the virtual mic */
 
 enum { CABMIC_KNOB_POSITION = 8, CABMIC_KNOB_DISTANCE = 9, CABMIC_KNOB_ANGLE = 10, CABMIC_KNOB_TYPE = 11 };
@@ -37,6 +38,7 @@ extern const float cabmic_position[CABMIC_POSITIONS][CABMIC_BANDS];
 extern const float cabmic_distance[CABMIC_DISTANCES][CABMIC_BANDS];
 extern const float cabmic_angle[2][CABMIC_BANDS];
 extern const char *const cabmic_type_names[CABMIC_TYPES];
+extern const char cabmic_type_options[];        /* "Original\0", then the names, each ended by \0 (a parameter's list) */
 extern const float cabmic_type_curve[CABMIC_TYPES][CABMIC_BANDS];
 extern const float cabmic_type_position[CABMIC_TYPES][CABMIC_POSITIONS][CABMIC_BANDS];
 extern const float cabmic_type_distance[CABMIC_TYPES][CABMIC_DISTANCES][CABMIC_BANDS];
