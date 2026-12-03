@@ -24,12 +24,14 @@
  * 4 named values (options).
  */
 #include "editor/server.h"
+#include "engine/audio_engine.h"
 #include "fw/bytes.h"
 #include "fw/catalog.h"
 #include "fw/wv_preset.h"
 #include "model/param_format.h"
 #include "model/rig.h"
 #include "model/route.h"
+#include "platform/audio.h"
 #include "platform/sdram.h"
 #include <string.h>
 #include "platform/sdram_code.h"           /* main-loop code: SDRAM, not ITCM */
@@ -63,6 +65,16 @@ enum edit_op {
     EDIT_CTRL56,        /* CTRL a + 5 (a = 0 / 1) switches the blocks of mask b (bit = slot) */
     EDIT_CONTROLS,      /* the edited preset's control table: its chunk (fw/wv_preset.h: u8 11, u16 n, body) after v */
 };
+
+/* the DSP load in %: the slowest block since the screen last read the meters, against the block period (as
+   top_bar_dsp_percent), for editors that show it */
+static uint32_t dsp_percent(void)
+{
+    struct engine_stats st;
+    engine_stats_peek(&st);
+    int p = (int)(st.worst_ms * 100.0f * 44100.0f / (1000.0f * AUDIO_FRAMES) + 0.5f);
+    return (uint32_t)(p < 0 ? 0 : p > 100 ? 100 : p);
+}
 
 /* the text after v ({u8 n, n bytes}) into out, at most max characters */
 static void edit_text(const struct msg *m, char *out, unsigned max)
@@ -188,6 +200,7 @@ static void rig_state(const struct msg *m)
     b8(r->fs_mode);                         /* the footswitch mode (0 preset, 1 stomp, 2 scene) */
     b16(p->ctrl56[0]);                      /* the CTRL 5 / 6 masks (bit = slot) */
     b16(p->ctrl56[1]);
+    b8(dsp_percent());                      /* the DSP load in %, as the top bar shows it */
     reply(m->cmd, buf, at);
 }
 
