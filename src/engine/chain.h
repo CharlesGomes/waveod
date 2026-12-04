@@ -19,6 +19,10 @@ struct chain_slot {
     uint32_t id;
     int status;                     /* enum module_error of the last load */
     struct module mod;
+    /* ProMod: a left-only original module (no source to make it stereo, chain.c dual_ids) loaded a second time for
+       the right input, whose right output it gives; .process 0 = none */
+    struct module mod_r;
+    uint32_t ctx_r;
     const struct wvfx_desc *block;  /* a block of waveod's (sdk/wvfx.h) instead of mod, with its memory: */
     void *state, *buffer;           /* in the state and buffer pools */
     uint32_t ctx;                   /* Init context word */

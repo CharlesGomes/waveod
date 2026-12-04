@@ -78,6 +78,24 @@ static uint32_t data_copy(struct chain *c, int i, uint32_t off, uint32_t size)
 
 static void load_module(struct chain *c, int i, const uint8_t *elf, uint32_t elf_size, const struct catalog *cat);
 
+/* ProMod: Lab8 modules (no source) that read only the left input, so after the amps of an L/R route they would put
+   amp A on both sides. Each runs twice, a copy on the right input for the right output; the same input gives both
+   the same state, so a mono input sounds as before. */
+/* library ids, as the slot has them (a module's own header may differ: Vibrato T's says 0x04000018) */
+static const uint32_t dual_ids[] = {
+    0x04000000u,                            /* A-Chorus */
+    0x04F61003u,                            /* Vibrato T */
+    0x04F72001u,                            /* Twirl N */
+};
+
+static int dual(uint32_t id)
+{
+    for (unsigned k = 0; k < sizeof dual_ids / sizeof dual_ids[0]; k++)
+        if (dual_ids[k] == id)
+            return 1;
+    return 0;
+}
+
 static void load_slot(struct chain *c, int i, const struct catalog *cat)
 {
     struct chain_slot *s = &c->slot[i];
@@ -122,6 +140,13 @@ static void load_module(struct chain *c, int i, const uint8_t *elf, uint32_t elf
     safety_feed();                          /* a module's Init may take a while */
     safety_slot_main = (uint8_t)i;          /* a crash record names the slot */
     module_call_init(s->mod.init, s->knobs, &s->ctx);
+    /* without room for the copy, the module as the original (left on both) */
+    if (dual(s->id) && module_load(elf, elf_size, (uint16_t)s->index, &s->mod_r) == MODULE_OK) {
+        s->ctx_r = s->ctx;
+        module_call_init(s->mod_r.init, s->knobs, &s->ctx_r);
+    } else {
+        memset(&s->mod_r, 0, sizeof s->mod_r);
+    }
     safety_slot_main = SAFETY_NONE;
 }
 
@@ -168,6 +193,7 @@ static int build(struct chain *c, const struct catalog *cat, const struct preset
         struct chain_slot *s = &c->slot[i];
         const struct preset_slot *ps = &p->slot[i];
         memset(&s->mod, 0, sizeof s->mod);
+        memset(&s->mod_r, 0, sizeof s->mod_r);
         s->block = 0;
         s->state = s->buffer = 0;
         ABI_MODULE_HEADER[i] = 0;
@@ -245,6 +271,17 @@ static void run(struct chain *c, struct chain_slot *s, float *io, float *aux, fl
         uint32_t t0 = time_cycles();
         s->block->process(s->state, &b);
         profile(s, time_cycles() - t0);
+    } else if (s->mod_r.process && frames <= AUDIO_FRAMES) {
+        float right[2 * AUDIO_FRAMES];      /* the copy's input: the right one on both */
+        for (int f = 0; f < frames; f++)
+            right[2 * f] = right[2 * f + 1] = io[2 * f + 1];
+        uint32_t t0 = time_cycles();
+        module_call_process(s->mod.process, io, (uint16_t)frames, s->knobs, aux, &s->enabled, &c->beat_ms, extra);
+        module_call_process(s->mod_r.process, right, (uint16_t)frames, s->knobs, aux, &s->enabled, &c->beat_ms,
+                            extra);
+        profile(s, time_cycles() - t0);
+        for (int f = 0; f < frames; f++)
+            io[2 * f + 1] = right[2 * f + 1];
     } else {
         uint32_t t0 = time_cycles();
         module_call_process(s->mod.process, io, (uint16_t)frames, s->knobs, aux, &s->enabled, &c->beat_ms, extra);
