@@ -1,13 +1,14 @@
 """A firmware whose effect library runs waveod's ports instead of the original's modules.
 
-    python tools/portfw.py BASE.bin OUT.bin [--elf build/fw/waveod.elf] [--keep NAME ...] [--jobs N]
+    python tools/portfw.py BASE.bin OUT.bin [--elf build/fw/waveod.elf] [--keep NAME ...] [--only NAME ...] [--jobs N]
 
 Every entry of the original's effect library (section 1) that has a port in tools/check_stock.py (BLOCKS: the
 original's id -> the block's source, checked bit for bit there) gets the port built as a module (tools/wvfx.py
 build) in place of the original's ELF; the entry's header stays as it was (id, name, parameters with their
 defaults, tab), so every preset plays on it with the same knobs. The firmware loads a block built as a module
 from any library entry (engine/chain.c load_module), so the app needs no change. --keep NAME leaves a port's
-entry on the original's module (to compare one block against its port on the pedal).
+entry on the original's module (to compare one block against its port on the pedal); --only NAME replaces only
+those entries (ProMod: the stereo choruses, `--only mod_b_chorus ... --no-own`).
 
 Entries without a port keep their module, and the 13 own entries of a research base (Split / Path B / Merge, the
 Dark blocks) stay as they are. The original's code that is left never runs with waveod's defaults:
@@ -67,7 +68,8 @@ def frmw(header, secs):
 
 
 def parse_library(blob):
-    """(menus: [[entry index]], entries: [bytes]) of section 1 (fw/library.h)"""
+    """(menus: [[entry index]], entries: [bytes], gap: bytes) of section 1 (fw/library.h); gap: what lies between
+    the index and the first entry (the Lab8 library keeps 6 KB of its own app's there; kept as it is)"""
     cat_off, idx_size, total = struct.unpack_from('<3I', blob, 4)
     ncat, = struct.unpack_from('<I', blob, 0x14)
     if total != len(blob) or cat_off != 0x18 + 4 * ncat:
@@ -78,17 +80,17 @@ def parse_library(blob):
         n, = struct.unpack_from('<I', blob, lo)
         lists.append(list(struct.unpack_from('<%dI' % n, blob, lo + 4)))
     offs = sorted({o for lst in lists for o in lst})
-    if offs[0] != idx_size:
+    if offs[0] < idx_size:
         sys.exit('biblioteca de efeitos inválida (índice)')
     by_off, entries = {}, []
     for o in offs:
         size, = struct.unpack_from('<I', blob, o)
         by_off[o] = len(entries)
         entries.append(blob[o:o + size])
-    return [[by_off[o] for o in lst] for lst in lists], entries
+    return [[by_off[o] for o in lst] for lst in lists], entries, blob[idx_size:offs[0]]
 
 
-def pack_library(menus, entries):
+def pack_library(menus, entries, gap=b''):
     ncat = len(menus)
     idx = bytearray(struct.pack('<6I', 0, 0x18 + 4 * ncat, 0, 0, 0, ncat)) + bytes(4 * ncat)
     list_pos = []
@@ -97,7 +99,7 @@ def pack_library(menus, entries):
         idx += struct.pack('<I', len(lst)) + bytes(4 * len(lst))
     if len(idx) > MAX_INDEX:
         sys.exit('índice da biblioteca grande demais')
-    offs, pos = [], len(idx)
+    offs, pos = [], len(idx) + len(gap)
     for e in entries:
         offs.append(pos)
         pos += len(e)
@@ -106,10 +108,49 @@ def pack_library(menus, entries):
         for k, ei in enumerate(lst):
             struct.pack_into('<I', idx, list_pos[c] + 4 + 4 * k, offs[ei])
     struct.pack_into('<II', idx, 8, len(idx), pos)
-    out = bytes(idx) + b''.join(entries)
+    out = bytes(idx) + bytes(gap) + b''.join(entries)
     if len(out) > MAX_LIBRARY:
         sys.exit('biblioteca maior que a partição (%d bytes)' % len(out))
     return out
+
+
+def splice_library(blob, elfs):
+    """section 1 with the module of each entry in elfs ({id: elf}) replaced where it is: the bytes after it move by
+    the difference and the menus' offsets follow; the rest (an index larger than its lists, the Lab8's 6 KB after
+    it, entries no menu lists) stays as it is"""
+    blob = bytearray(blob)
+    ncat, = struct.unpack_from('<I', blob, 0x14)
+    lists = []
+    for c in range(ncat):
+        lo, = struct.unpack_from('<I', blob, 0x18 + 4 * c)
+        n, = struct.unpack_from('<I', blob, lo)
+        lists.append((lo + 4, n))
+    def offsets():
+        return sorted({struct.unpack_from('<I', blob, at + 4 * k)[0] for at, n in lists for k in range(n)})
+    done = set()
+    for o in offsets():
+        size, hdr, eid = struct.unpack_from('<III', blob, o)
+        if eid not in elfs or eid in done:
+            continue
+        done.add(eid)
+    for eid in done:
+        o = next(x for x in offsets() if struct.unpack_from('<I', blob, x + 8)[0] == eid)
+        size, = struct.unpack_from('<I', blob, o)
+        new = with_elf(bytes(blob[o:o + size]), elfs[eid])
+        delta = len(new) - size
+        blob[o:o + size] = new
+        for at, n in lists:
+            for k in range(n):
+                v, = struct.unpack_from('<I', blob, at + 4 * k)
+                if v > o:
+                    struct.pack_into('<I', blob, at + 4 * k, v + delta)
+        struct.pack_into('<I', blob, 0x0C, len(blob))
+    missing = sorted(set(elfs) - done)
+    if missing:
+        sys.exit('ports sem entrada na biblioteca da base: %s' % ', '.join('%#010x' % m for m in missing))
+    if len(blob) > MAX_LIBRARY:
+        sys.exit('biblioteca maior que a partição (%d bytes)' % len(blob))
+    return bytes(blob)
 
 
 def entry_id(e):
@@ -176,15 +217,41 @@ def main():
     ap.add_argument('out')
     ap.add_argument('--elf', default=os.path.join(ROOT, 'build', 'fw', 'waveod.elf'))
     ap.add_argument('--keep', action='append', default=[], help='a port (check_stock name) left on the original')
+    ap.add_argument('--only', action='append', default=[], help='only these ports (check_stock names)')
     ap.add_argument('--no-own', action='store_true', help="leave waveod's own effects out (only the ports)")
     ap.add_argument('--jobs', type=int, default=os.cpu_count() or 4)
     a = ap.parse_args()
 
     fw = open(a.base, 'rb').read()
     secs = sections(fw)
-    menus, entries = parse_library(secs[1])
+    if a.only:                                  # those entries swapped where they are, nothing else touched
+        outdir = os.path.join(ROOT, 'out', 'portfw')
+        os.makedirs(outdir, exist_ok=True)
+        byname = {name: (src, eid) for name, (src, _desc, eid, _scen) in check_stock.BLOCKS.items()}
+        elfs = {}
+        for name in a.only:
+            if name not in byname:
+                sys.exit('port desconhecido: %s' % name)
+            _n, elf, err = build(name, byname[name][0], outdir)
+            if elf is None:
+                sys.exit('wvfx.py build %s falhou:\n%s' % (name, err))
+            if len(elf) > MAX_ELF:
+                sys.exit('%s: o módulo tem %d bytes, o pedal aceita %d' % (name, len(elf), MAX_ELF))
+            elfs[byname[name][1]] = elf
+        old = len(secs[1])
+        secs[1] = splice_library(secs[1], elfs)
+        print('%d entradas com o port (seção 1: %d -> %d bytes, partição %d)' % (len(elfs), old, len(secs[1]),
+                                                                                MAX_LIBRARY))
+        base_out = os.path.splitext(a.out)[0] + '_base.bin'
+        open(base_out, 'wb').write(frmw(fw[:0x30], secs))
+        r = subprocess.run([sys.executable, '-I', os.path.join(HERE, 'mkfw.py'), base_out, a.out, '--elf', a.elf])
+        sys.exit(r.returncode)
+    menus, entries, gap = parse_library(secs[1])
+    unknown = sorted(set(a.only) - set(check_stock.BLOCKS))
+    if unknown:
+        sys.exit('ports desconhecidos: %s' % ', '.join(unknown))
     ports = {eid: (name, src) for name, (src, _desc, eid, _scen) in check_stock.BLOCKS.items()
-             if name not in a.keep}
+             if name not in a.keep and (not a.only or name in a.only)}
     outdir = os.path.join(ROOT, 'out', 'portfw')
     os.makedirs(outdir, exist_ok=True)
 
@@ -229,7 +296,7 @@ def main():
                 menus[menu].append(len(entries))
                 entries.append(e)
             added.append('%#010x %s' % (eid, entry_name(e)))
-    secs[1] = pack_library(menus, entries)
+    secs[1] = pack_library(menus, entries, gap)
 
     base_out = os.path.splitext(a.out)[0] + '_base.bin'
     open(base_out, 'wb').write(frmw(fw[:0x30], secs))

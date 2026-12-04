@@ -1,7 +1,11 @@
 /*
  * E-Chorus (MOD › Chorus): the original's E-Chorus (QME-200 V1.2.2, library entry 8.0, id 0x04000001) in C, its
- * output bit for bit (tools/check_stock.py; docs/stock_port.md). The left input; a chorus voice per output, swept in
- * opposite phase. Single precision.
+ * output bit for bit (tools/check_stock.py; docs/stock_port.md) while both inputs are the same. A chorus voice per
+ * output, swept in opposite phase. Single precision.
+ *
+ * ProMod: each output's input section (y2), voice and dry come from its own input (the original reads the left one
+ * for both), so a stereo signal (the dual amp's L / R) keeps its sides; with the same input on both sides the output
+ * is the original's.
  *
  * The path: x / 4 through a fixed 1st-order section (y2), then per output y2 + 0.9 x that output's last voice, a
  * fixed 3rd-order low pass, a 300-sample delay line read 82 + 174 d (0.5 +- t) samples back (t = asin(sin(4 pi r n))
@@ -37,7 +41,7 @@ struct state {
     int n, started;
     struct fos lpc;                     /* the 1st-order low pass, a0 in lpa0 */
     float lpa0;
-    struct fos_state in;
+    struct fos_state in, inr;
     struct voice l, r;
 };
 
@@ -81,11 +85,12 @@ static void process(void *state, const struct wvfx_io *io)
        the reads, the low pass and the 4th-order one (its outputs, the feedback), then per sample the 3rd-order
        input section on the input plus the feedback of the output before, written */
     const int n = io->frames <= WVFX_MAX_FRAMES ? io->frames : WVFX_MAX_FRAMES;
-    float *p = io->io, y2[WVFX_MAX_FRAMES], tv[2][WVFX_MAX_FRAMES], gv[WVFX_MAX_FRAMES], o[2][WVFX_MAX_FRAMES];
+    float *p = io->io, y2[2][WVFX_MAX_FRAMES], tv[2][WVFX_MAX_FRAMES], gv[WVFX_MAX_FRAMES], o[2][WVFX_MAX_FRAMES];
     for (int i = 0; i < n; i++) {
         s->rate += dr;
         s->volume += dv;
-        y2[i] = fos_run(&CE_IN, &s->in, p[2 * i] * 0.25f);
+        y2[0][i] = fos_run(&CE_IN, &s->in, p[2 * i] * 0.25f);
+        y2[1][i] = fos_run(&CE_IN, &s->inr, p[2 * i + 1] * 0.25f);
         float period = 1.0f / s->rate;
         float t = st_asinf(st_sinf((s->rate * 12.566370964050293f) * (float)s->n)) * 0.31830987334251404f;
         s->n++;
@@ -116,7 +121,7 @@ static void process(void *state, const struct wvfx_io *io)
         float last = v->last;
         int wr = v->line.w;
         for (int i = 0; i < n; i++) {
-            v->line.buf[wr] = lp3_run(&CE_LP3, &v->lp3, st_fma(last, 0.8999999761581421f, y2[i]));
+            v->line.buf[wr] = lp3_run(&CE_LP3, &v->lp3, st_fma(last, 0.8999999761581421f, y2[c][i]));
             wr = wr >= len - 1 ? 0 : wr + 1;
             last = o[c][i];
         }
@@ -124,9 +129,9 @@ static void process(void *state, const struct wvfx_io *io)
         v->last = last;
     }
     for (int i = 0; i < n; i++) {
-        float dry = y2[i] * 0.06666599959135056f;
+        float dry = y2[0][i] * 0.06666599959135056f, dryr = y2[1][i] * 0.06666599959135056f;
         p[2 * i] = st_fma(gv[i] * st_fma(tv[0][i], 0.15000000596046448f, 0.8500000238418579f), o[0][i], dry);
-        p[2 * i + 1] = st_fma(gv[i] * st_fma(tv[1][i], 0.15000000596046448f, 0.8500000238418579f), o[1][i], dry);
+        p[2 * i + 1] = st_fma(gv[i] * st_fma(tv[1][i], 0.15000000596046448f, 0.8500000238418579f), o[1][i], dryr);
     }
 }
 

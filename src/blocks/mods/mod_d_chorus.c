@@ -10,6 +10,10 @@
  * 2nd-order section (out L), whose output through a second section feeds the right voice: dry + 1.23 HP12(read R)
  * less it, through the first section (out R x 1.3, in double), and through the second into the left's feedback.
  * Mode 0-3 picks the step and the depth d (0.5, 0.7333, 0.9, 1); d glides 0.00022676 of the way each sample.
+ *
+ * ProMod: the original reads the left input for both outputs. Here, from the first block whose two inputs differ (the
+ * dual amp's L / R), a second copy of the network (filters, lines, voices) runs on the right input and gives the
+ * right output, the first one the left output; until then one network runs, as the original, at its cost.
  */
 #include "chorus.h"
 
@@ -41,14 +45,38 @@ static const float MODE_STEP[4] = { 1.7939175450010225e-05f, 1.7939175450010225e
                                     2.3723199774394743e-05f };
 static const float MODE_DEPTH[4] = { 0.5f, 0.7333333492279053f, 0.8999999761581421f, 1.0f };
 
-struct state {
-    float step, target, depth;
-    float m1, m2, sign1, sign2;         /* the two ramps and their directions */
+struct net {                            /* what the input goes through */
     struct lp3_state in, lp, lpl, lpr;
     struct fos_state dry, hp12l, hp12r, hp14;
     struct sos_state s17l, s17r, s19l, s19r;
     MOD_LINE(430) l, r;
 };
+
+struct state {
+    float step, target, depth;
+    float m1, m2, sign1, sign2;         /* the two ramps and their directions */
+    int split;                          /* net[1] runs on the right input */
+    struct net net[2];
+};
+
+/* one sample of a network: x in, the left and right outputs */
+static inline void net_run(struct net *s, float x, float width, float m1, float m2, float *out_l, float *out_r)
+{
+    float y1 = lp3_run(&IN, &s->in, x);
+    float y3 = fos_run(&DRY_LP, &s->dry, y1), w = lp3_run(&LP, &s->lp, y1);
+    float rl = lp3_run(&LP, &s->lpl, mod_line_run(&s->l, w, st_fma(width, m1, 165.0f)));
+    float rr = lp3_run(&LP, &s->lpr, mod_line_run(&s->r, w, st_fma(width, m2, 165.0f)));
+    float h12l = fos_run(&HP12, &s->hp12l, rl), h12r = fos_run(&HP12, &s->hp12r, rr);
+    float h14 = fos_run(&HP14, &s->hp14, rr);
+    float dry = y3 * 0.21400000154972076f + y1 * 1.4199999570846558f;
+    float l = sos_run(&S17, &s->s17l, st_fma(st_fma(h14, 1.2000000476837158f, h12l), 1.2300000190734863f,
+                                             dry - s->s19r.y1));
+    float fl = sos_run(&S19, &s->s19l, l);
+    float r = sos_run(&S17, &s->s17r, st_fma(h12r, 1.2300000190734863f, dry) - fl);
+    sos_run(&S19, &s->s19r, r);
+    *out_l = l;
+    *out_r = (float)((double)r * 1.3);
+}
 
 static int mode_of(float k)
 {
@@ -99,25 +127,22 @@ static void process(void *state, const struct wvfx_io *io)
         return;
     float dd = (s->target - s->depth) * 0.0002267600066261366f;
     float *p = io->io;
+    if (!s->split) {
+        for (int i = 0; i < io->frames && !s->split; i++)
+            s->split = p[2 * i] != p[2 * i + 1];
+        if (s->split)
+            s->net[1] = s->net[0];          /* the right side goes on from where the one network was */
+    }
     for (int i = 0; i < io->frames; i++, p += 2) {
-        float y1 = lp3_run(&IN, &s->in, p[0]);
-        float y3 = fos_run(&DRY_LP, &s->dry, y1), w = lp3_run(&LP, &s->lp, y1);
         s->depth += dd;
         ramp(&s->m1, &s->sign1, s->step);
         ramp(&s->m2, &s->sign2, s->step);
-        float width = s->depth * 263.0f;
-        float rl = lp3_run(&LP, &s->lpl, mod_line_run(&s->l, w, st_fma(width, s->m1, 165.0f)));
-        float rr = lp3_run(&LP, &s->lpr, mod_line_run(&s->r, w, st_fma(width, s->m2, 165.0f)));
-        float h12l = fos_run(&HP12, &s->hp12l, rl), h12r = fos_run(&HP12, &s->hp12r, rr);
-        float h14 = fos_run(&HP14, &s->hp14, rr);
-        float dry = y3 * 0.21400000154972076f + y1 * 1.4199999570846558f;
-        float l = sos_run(&S17, &s->s17l, st_fma(st_fma(h14, 1.2000000476837158f, h12l), 1.2300000190734863f,
-                                                 dry - s->s19r.y1));
-        float fl = sos_run(&S19, &s->s19l, l);
-        float r = sos_run(&S17, &s->s17r, st_fma(h12r, 1.2300000190734863f, dry) - fl);
-        sos_run(&S19, &s->s19r, r);
+        float width = s->depth * 263.0f, l, r, unused;
+        net_run(&s->net[0], p[0], width, s->m1, s->m2, &l, &r);
+        if (s->split)
+            net_run(&s->net[1], p[1], width, s->m1, s->m2, &unused, &r);
         p[0] = l;
-        p[1] = (float)((double)r * 1.3);
+        p[1] = r;
     }
 }
 

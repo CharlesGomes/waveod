@@ -1,7 +1,10 @@
 /*
  * B-Chorus (MOD › Chorus): the original's B-Chorus (QME-200 V1.2.2, library entry 8.2, id 0x04000008) in C, its
- * output bit for bit (tools/check_stock.py; docs/stock_port.md). The left input; a chorus voice per output, swept in
- * opposite phase, added to the dry signal. Single precision.
+ * output bit for bit (tools/check_stock.py; docs/stock_port.md) while both inputs are the same. A chorus voice per
+ * output, swept in opposite phase, added to the dry signal. Single precision.
+ *
+ * ProMod: each output's voice and dry come from its own input (the original reads the left one for both), so a stereo
+ * signal (the dual amp's L / R) keeps its sides; with the same input on both sides the output is the original's.
  *
  * The wet path: a fixed 1st-order high pass and a 3rd-order low pass, then two 300-sample delay lines read
  * 154 + (45.5 +- 28.966 asin(sin(4 pi r n))) d samples back (a triangle; linear interpolation), each through the
@@ -26,8 +29,8 @@ static const struct lp3 LP = {
 struct state {
     float depth, volume, rate;
     int n;
-    struct fos_state hp;
-    struct lp3_state pre, pl, pr;
+    struct fos_state hp, hpr;
+    struct lp3_state pre, prer, pl, pr;
     MOD_LINE(300) l, r;
 };
 
@@ -54,6 +57,7 @@ static void process(void *state, const struct wvfx_io *io)
     float *p = io->io;
     for (int i = 0; i < io->frames; i++, p += 2) {
         float x = p[0], w = lp3_run(&LP, &s->pre, fos_run(&HP, &s->hp, x));
+        float xr = p[1], wr = lp3_run(&LP, &s->prer, fos_run(&HP, &s->hpr, xr));
         s->rate += dr;
         s->depth += dd;
         s->volume += dv;
@@ -63,9 +67,9 @@ static void process(void *state, const struct wvfx_io *io)
         if (period <= (float)s->n)
             s->n = 0;
         float l = mod_line_run(&s->l, w, st_fma(t + 45.5f, s->depth, 154.0f));
-        float r = mod_line_run(&s->r, w, st_fma(45.5f - t, s->depth, 154.0f));
+        float r = mod_line_run(&s->r, wr, st_fma(45.5f - t, s->depth, 154.0f));
         p[0] = st_fma(lp3_run(&LP, &s->pl, l), s->volume, x);
-        p[1] = st_fma(lp3_run(&LP, &s->pr, r), s->volume, x);
+        p[1] = st_fma(lp3_run(&LP, &s->pr, r), s->volume, xr);
     }
 }
 

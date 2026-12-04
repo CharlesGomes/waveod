@@ -1,6 +1,6 @@
 """Build the firmware of a git revision apart from the working tree, and keep its ELF beside the update file.
 
-    python tools/buildfw.py [OUT.bin] [--rev HEAD] [--base BASE.bin]
+    python tools/buildfw.py [OUT.bin] [--rev HEAD] [--base BASE.bin] [--port NAME ...]
 
 OUT defaults to out/QME-200_waveod_grid.bin (what studio/waveod-studio-web-emu.bat runs); BASE to OUT itself when it
 exists (its sections 1-3 are kept, tools/mkfw.py), else out/QME-200_waveod_grid.bin, else out/QME-200_waveod.bin
@@ -9,6 +9,10 @@ name (.elf): the emulator (studio/waveod_studio/emulated.py, tools/check_editor.
 firmware, so the pair always matches. The revision is extracted into out/build/fw (git archive; third_party/lvgl
 linked, not copied) and built there with CMake (preset fw, tools/wvbuild.py): uncommitted changes and build/ play
 no part. A revision from before CMake (no CMakeLists.txt) is not built.
+
+--port NAME (repeatable, a tools/check_stock.py name): that entry of BASE's effect library gets the revision's port
+in place of the original's module (tools/portfw.py --only). ProMod builds pass the stereo choruses: --port
+mod_b_chorus --port mod_e_chorus --port mod_d_chorus --port mod_m_chorus.
 """
 import argparse
 import io
@@ -97,6 +101,7 @@ def main():
     ap.add_argument('out', nargs='?', default=os.path.join(ROOT, 'out', 'QME-200_waveod_grid.bin'))
     ap.add_argument('--rev', default='HEAD')
     ap.add_argument('--base')
+    ap.add_argument('--port', action='append', default=[], help='a port (check_stock name) in place of the original')
     a = ap.parse_args()
     out = os.path.abspath(a.out)
     grid = os.path.join(ROOT, 'out', 'QME-200_waveod_grid.bin')
@@ -108,7 +113,14 @@ def main():
     extract(rev)
     elf = build(rev)
     tmp = out + '.tmp'
-    subprocess.run([sys.executable, os.path.join(BUILD, 'tools', 'mkfw.py'), base, tmp, '--elf', elf], check=True)
+    if a.port:
+        cmd = [sys.executable, '-I', os.path.join(BUILD, 'tools', 'portfw.py'), base, tmp, '--elf', elf]
+        for name in a.port:
+            cmd += ['--only', name]
+        subprocess.run(cmd, check=True)
+        os.remove(os.path.splitext(tmp)[0] + '_base.bin')
+    else:
+        subprocess.run([sys.executable, os.path.join(BUILD, 'tools', 'mkfw.py'), base, tmp, '--elf', elf], check=True)
     os.replace(tmp, out)
     shutil.copyfile(elf, os.path.splitext(out)[0] + '.elf')
     print('%s (%d bytes) e %s: waveod %s' % (out, os.path.getsize(out), os.path.splitext(out)[0] + '.elf', rev))

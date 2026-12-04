@@ -13,7 +13,7 @@ for the PC (tools/circuits/wvfx_host.c). Pass: all three outputs identical, ever
 difference: the first differing frame and the error in dB under the original's level.
 
 The input is the guitar DI (out/circuits/di.f32, left and right from different takes; a synthetic pluck without
-it). Needs matribox-studio (pip install -e) and unicorn.
+it); with STOCK_MONO=1 the left one on both sides (ProMod's stereo choruses are the original only for a mono input). Needs matribox-studio (pip install -e) and unicorn.
 """
 import argparse
 import math
@@ -582,6 +582,13 @@ def run(cmd, env=None):
 
 
 def signal(seconds):
+    x = signal_lr(seconds)
+    if os.environ.get('STOCK_MONO'):                   # the same input on both sides, as a mono chain plays it
+        x[:, 1] = x[:, 0]                               # (ProMod's stereo choruses match the original only there)
+    return x
+
+
+def signal_lr(seconds):
     n = int(seconds * FS) // FRAMES * FRAMES
     p = os.path.join(ROOT, 'out', 'circuits', 'di.f32')
     if os.path.exists(p):
