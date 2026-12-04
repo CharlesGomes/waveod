@@ -167,7 +167,9 @@ void ui_cell_lane(const struct ui_ctx *ui, int cell, char *out, unsigned size)
         { MSG_UI_LANE_PRE, MSG_UI_LANE_PATH_A, MSG_UI_LANE_PATH_B, MSG_UI_LANE_POST },
         { MSG_UI_LANE_PRE, MSG_UI_LANE_OUT_L, MSG_UI_LANE_OUT_R, MSG_UI_LANE_POST },
     };
-    int n = lane == ROUTE_PRE ? col + 1 : lane == ROUTE_POST ? col - end + 1 : col - r->split + 1;
+    int n = lane == ROUTE_PRE ? col + 1
+          : lane == ROUTE_POST ? (cell >= ROUTE_COLS ? ROUTE_COLS - end + col - route_b_end(r) : col - end) + 1
+          : lane == ROUTE_B ? col + 1 : col - r->split + 1;
     lv_snprintf(out, size, "%s \xC2\xB7 %d", T(names[r->mode == ROUTE_DUAL][lane]), n);
 }
 

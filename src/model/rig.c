@@ -908,6 +908,14 @@ int rig_route(struct rig *r, int mode, int split, int merge)
     return 1;
 }
 
+int rig_route_b_end(struct rig *r, int b_end)
+{
+    if (!route_set_b_end(&r->preset, b_end))
+        return 0;
+    reordered(r);
+    return 1;
+}
+
 void rig_joint(struct rig *r, int k, int value)
 {
     if (k < 0 || k >= JOINT_PARAMS)

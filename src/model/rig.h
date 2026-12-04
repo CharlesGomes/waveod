@@ -190,6 +190,9 @@ int rig_place(struct rig *r, int cell, int menu, int index);
 int rig_move_cell(struct rig *r, int slot, int cell);
 /* Series / parallel / dual and where the split and merge are (kept in range). 1 = changed. */
 int rig_route(struct rig *r, int mode, int split, int merge);
+
+/* Where lane B ends in row 2 (route_set_b_end); 1 = changed. */
+int rig_route_b_end(struct rig *r, int b_end);
 /* A split / merge parameter (enum route_joint), 0..100. */
 void rig_joint(struct rig *r, int k, int value);
 

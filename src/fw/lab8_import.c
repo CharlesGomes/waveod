@@ -278,7 +278,13 @@ static int apply_route(struct preset *p, const uint8_t par[PAR_BYTES], struct la
         return 0;                                       /* every slot common: no routing */
     int dual = par[3] == 0 && npost == 0;               /* L/R with nothing after the merge: the two outputs */
     int lane_a = na ? na : 1;                           /* lane A keeps a column even when empty */
-    if (npre + lane_a + (dual ? 0 : npost) > ROUTE_COLS || nb > ROUTE_COLS)
+    /* POST takes what row 1 has left after the merge, the rest carries on in row 2 after lane B (the fork's
+       b_end): a dual amp with its effects after it fits in the 12 places */
+    int post1 = dual ? 0 : npost, lane_b = nb ? nb : 1;
+    if (npre + lane_a + post1 > ROUTE_COLS)
+        post1 = ROUTE_COLS - npre - lane_a;
+    int post2 = (dual ? 0 : npost) - post1;
+    if (post1 < 0 || nb > ROUTE_COLS || (post2 > 0 && lane_b + post2 > ROUTE_COLS))
         goto unsupported;
 
     struct preset_route *r = &p->route;
@@ -290,10 +296,13 @@ static int apply_route(struct preset *p, const uint8_t par[PAR_BYTES], struct la
     for (int i = 0; i < na; i++)
         r->cell[a[i]] = (int8_t)(r->split + i);
     r->merge = (uint8_t)(dual ? ROUTE_COLS : r->split + lane_a);
-    for (int i = 0; i < npost; i++)
+    for (int i = 0; i < post1; i++)
         r->cell[post[i]] = (int8_t)(r->merge + i);
     for (int i = 0; i < nb; i++)
         r->cell[b[i]] = (int8_t)(ROUTE_COLS + i);
+    r->b_end = (uint8_t)(post2 > 0 ? lane_b : 0);
+    for (int i = 0; i < post2; i++)
+        r->cell[post[post1 + i]] = (int8_t)(ROUTE_COLS + lane_b + i);
     r->mode = dual ? ROUTE_DUAL : ROUTE_PARALLEL;
     r->stored = 1;
     r->joint[JOINT_BALANCE] = 50;

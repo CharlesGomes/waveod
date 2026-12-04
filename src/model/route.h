@@ -3,8 +3,10 @@
  * all of them in use in every mode. The signal passes the cells along a path that depends on the mode:
  *
  *   series    row 1 left to right, then row 2 left to right
- *   parallel  row 1 before the split (PRE), then lane A = row 1 from the split to the merge and lane B = the
- *             whole row 2, mixed at the merge, then row 1 after the merge (POST)
+ *   parallel  row 1 before the split (PRE), then lane A = row 1 from the split to the merge and lane B = row 2
+ *             up to its end (route_b_end: the whole row, or the fork's b_end), mixed at the merge, then row 1
+ *             after the merge (POST), carried on in row 2 after lane B's end (the fork: a dual amp chain with
+ *             more after the merge than row 1 holds)
  *   dual L/R  PRE as above, then lane A = row 1 from the split to the end (left output) and lane B = row 2
  *             (right output)
  *
@@ -28,6 +30,9 @@ int route_path(const struct preset_route *r, int8_t out[ROUTE_CELLS]);
 /* Column after lane A: the merge (ROUTE_COLS in dual mode). */
 int route_lanes_end(const struct preset_route *r);
 
+/* Column after lane B in row 2: b_end in parallel mode, else ROUTE_COLS (the whole row). */
+int route_b_end(const struct preset_route *r);
+
 /* Slot in a cell, -1 = empty. */
 int route_slot_at(const struct preset *p, int cell);
 
@@ -47,3 +52,7 @@ void route_merge_range(const struct preset *p, int *lo, int *hi);
 
 /* Change mode and joints, kept in range; then the order follows. 1 = something changed. */
 int route_set(struct preset *p, int mode, int split, int merge);
+
+/* Where lane B ends in row 2 (1..ROUTE_COLS; ROUTE_COLS or more = the whole row); then the order follows. 1 =
+   something changed. */
+int route_set_b_end(struct preset *p, int b_end);

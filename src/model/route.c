@@ -6,6 +6,11 @@ int route_lanes_end(const struct preset_route *r)
     return r->mode == ROUTE_DUAL ? ROUTE_COLS : r->merge;
 }
 
+int route_b_end(const struct preset_route *r)
+{
+    return r->mode == ROUTE_PARALLEL && r->b_end >= 1 && r->b_end < ROUTE_COLS ? r->b_end : ROUTE_COLS;
+}
+
 int route_lane(const struct preset_route *r, int cell)
 {
     if (cell < 0 || cell >= ROUTE_CELLS)
@@ -14,7 +19,7 @@ int route_lane(const struct preset_route *r, int cell)
         return ROUTE_PRE;
     int col = cell % ROUTE_COLS;
     if (cell >= ROUTE_COLS)
-        return ROUTE_B;
+        return col < route_b_end(r) ? ROUTE_B : ROUTE_POST;
     return col < r->split ? ROUTE_PRE : col < route_lanes_end(r) ? ROUTE_A : ROUTE_POST;
 }
 
@@ -29,10 +34,13 @@ int route_path(const struct preset_route *r, int8_t out[ROUTE_CELLS])
     int end = route_lanes_end(r);
     for (int c = 0; c < end; c++)                       /* PRE and lane A */
         out[n++] = (int8_t)c;
-    for (int c = 0; c < ROUTE_COLS; c++)                /* lane B: the second row */
+    int b_end = route_b_end(r);
+    for (int c = 0; c < b_end; c++)                     /* lane B: the second row */
         out[n++] = (int8_t)(ROUTE_COLS + c);
     for (int c = end; c < ROUTE_COLS; c++)              /* POST */
         out[n++] = (int8_t)c;
+    for (int c = b_end; c < ROUTE_COLS; c++)            /* POST carried on after lane B (the fork) */
+        out[n++] = (int8_t)(ROUTE_COLS + c);
     return n;
 }
 
@@ -99,6 +107,7 @@ static void repack(struct preset *p, const uint8_t valid[PRESET_SLOTS])
             r->stored = keep.stored;
             r->split = keep.split;
             r->merge = keep.merge;
+            r->b_end = keep.b_end;
             memcpy(r->joint, keep.joint, sizeof r->joint);
             return;
         }
@@ -113,6 +122,8 @@ void route_fit(struct preset *p)
         preset_route_default(p, r);
         return;
     }
+    if (r->b_end >= ROUTE_COLS)
+        r->b_end = 0;
     uint8_t in_chain[PRESET_SLOTS] = { 0 }, valid[PRESET_SLOTS] = { 0 };
     for (int pos = 0; pos < p->count; pos++)
         if (p->order[pos] >= 0 && p->order[pos] < PRESET_SLOTS)
@@ -188,6 +199,17 @@ int route_set(struct preset *p, int mode, int split, int merge)
     r->mode = (uint8_t)mode;
     r->split = (uint8_t)split;
     r->merge = (uint8_t)merge;
+    route_apply_order(p);
+    return 1;
+}
+
+int route_set_b_end(struct preset *p, int b_end)
+{
+    struct preset_route *r = &p->route;
+    int v = b_end < 1 ? 1 : b_end >= ROUTE_COLS ? 0 : b_end;
+    if (r->b_end == v)
+        return 0;
+    r->b_end = (uint8_t)v;
     route_apply_order(p);
     return 1;
 }

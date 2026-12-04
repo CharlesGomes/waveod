@@ -1,5 +1,6 @@
 /* The routing grid (model/route.c) and where it is stored in the preset record. */
 #include "fw/presets.h"
+#include "fw/wv_preset.h"
 #include "model/route.h"
 #include "test.h"
 #include <string.h>
@@ -119,4 +120,34 @@ void test_route(void)
     route_fit(&p);
     CHECK(p.route.mode == ROUTE_SERIAL && p.route.joint[JOINT_LEVEL_A] == 100 && p.route.cell[p.order[5]] == 5,
           "zeroed routing: series with the default joints");
+
+    /* the fork's b_end: lane B ends before row 2 does, POST carries on after it (a dual amp with more after
+       the merge than row 1 holds): PRE 2, lane A 2 (amp, cab), POST 2 in row 1; lane B 2 in row 2, then 3 more */
+    static const int8_t wide[] = { 0, 1, 2, 3, 4, 5, ROUTE_COLS, ROUTE_COLS + 1, ROUTE_COLS + 2, ROUTE_COLS + 3,
+                                   ROUTE_COLS + 4 };
+    grid(&p, wide, 11, ROUTE_PARALLEL, 2, 4);
+    CHECK(route_set_b_end(&p, 2) == 1 && p.route.b_end == 2 && route_b_end(&p.route) == 2, "b_end set");
+    static const int8_t wide_order[] = { 0, 1, 2, 3, 6, 7, 4, 5, 8, 9, 10 };
+    CHECK(order_is(&p, wide_order, 11), "b_end order: PRE, A, B, POST in row 1, then POST in row 2");
+    route_counts(&p, lanes);
+    CHECK(lanes[0] == 2 && lanes[1] == 2 && lanes[2] == 2 && lanes[3] == 5, "b_end lanes %d %d %d %d", lanes[0],
+          lanes[1], lanes[2], lanes[3]);
+    CHECK(route_lane(&p.route, ROUTE_COLS + 1) == ROUTE_B && route_lane(&p.route, ROUTE_COLS + 2) == ROUTE_POST,
+          "row 2 after b_end is POST");
+    memcpy(before, p.order, sizeof before);
+    route_fit(&p);
+    CHECK(order_is(&p, before, 11) && p.route.b_end == 2, "route_fit keeps b_end");
+    {
+        static uint8_t buf[WVP_MAX];
+        static struct preset back;
+        int len = wvp_encode(&p, buf, sizeof buf);
+        CHECK(len > 0 && wvp_decode(buf, (unsigned)len, &back) == 0 && back.route.b_end == 2 &&
+              memcmp(back.route.cell, p.route.cell, sizeof p.route.cell) == 0, "b_end kept by waveod's format");
+    }
+    route_set(&p, ROUTE_DUAL, 2, ROUTE_COLS);
+    CHECK(route_b_end(&p.route) == ROUTE_COLS && route_lane(&p.route, ROUTE_COLS + 4) == ROUTE_B,
+          "dual L/R: lane B is the whole row whatever b_end holds");
+    route_set(&p, ROUTE_PARALLEL, 2, 4);
+    CHECK(route_set_b_end(&p, ROUTE_COLS) == 1 && p.route.b_end == 0 && route_b_end(&p.route) == ROUTE_COLS,
+          "b_end 6: the whole row again");
 }

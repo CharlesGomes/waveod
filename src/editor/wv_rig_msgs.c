@@ -64,6 +64,7 @@ enum edit_op {
     EDIT_FS_MODE,       /* the footswitch mode a (0 preset, 1 stomp, 2 scene), as the mode menu sets it */
     EDIT_CTRL56,        /* CTRL a + 5 (a = 0 / 1) switches the blocks of mask b (bit = slot) */
     EDIT_CONTROLS,      /* the edited preset's control table: its chunk (fw/wv_preset.h: u8 11, u16 n, body) after v */
+    EDIT_ROUTE_B,       /* lane B ends at column a of row 2 (1..5; 6 = the whole row), POST carried on after it */
 };
 
 /* the DSP load in %: the slowest block since the screen last read the meters, against the block period (as
@@ -201,6 +202,7 @@ static void rig_state(const struct msg *m)
     b16(p->ctrl56[0]);                      /* the CTRL 5 / 6 masks (bit = slot) */
     b16(p->ctrl56[1]);
     b8(dsp_percent());                      /* the DSP load in %, as the top bar shows it */
+    b8((uint32_t)route_b_end(&p->route));   /* the column after lane B in row 2 (6: the whole row) */
     reply(m->cmd, buf, at);
 }
 
@@ -310,6 +312,7 @@ static void edit(const struct msg *m)
     case EDIT_REMOVE: res = a >= 0 && a < PRESET_SLOTS ? remove_slot(r, a) : -21; break;
     case EDIT_REPLACE: res = a >= 0 && a < PRESET_SLOTS ? rig_replace(r, a, b, c) : -21; break;
     case EDIT_ROUTE: res = a >= 0 && a < ROUTE_MODES ? rig_route(r, a, b, c) : -21; break;
+    case EDIT_ROUTE_B: res = a >= 1 && a <= ROUTE_COLS ? rig_route_b_end(r, a) : -21; break;
     case EDIT_JOINT:
         if (a >= 0 && a < JOINT_PARAMS) {
             rig_joint(r, a, b);

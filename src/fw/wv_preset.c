@@ -219,6 +219,8 @@ int wvp_encode(const struct preset *p, uint8_t *out, unsigned max)
     put8(&w, r->merge);
     put(&w, r->cell, PRESET_SLOTS);
     put(&w, r->joint, JOINT_PARAMS);
+    if (r->b_end)
+        put8(&w, r->b_end);                 /* the fork's: lane B's end in row 2 (left out at 0, as waveod writes) */
     close_chunk(&w, b);
 
     /* scenes: active, count, {u16 on, u8 name length, name} per scene, then the parameters
@@ -493,6 +495,8 @@ int wvp_decode(const uint8_t *in, unsigned len, struct preset *out)
             r->merge = b[3];
             memcpy(r->cell, b + 4, PRESET_SLOTS);
             memcpy(r->joint, b + 4 + PRESET_SLOTS, JOINT_PARAMS);
+            r->b_end = n > 4 + PRESET_SLOTS + JOINT_PARAMS && b[4 + PRESET_SLOTS + JOINT_PARAMS] < ROUTE_COLS
+                ? b[4 + PRESET_SLOTS + JOINT_PARAMS] : 0;
             break;
         }
         case T_SCENES:

@@ -74,6 +74,8 @@ struct preset_route {
     uint8_t merge;                          /* column after lane A, split+1..6 (parallel) */
     int8_t cell[PRESET_SLOTS];              /* each used slot's cell, -1 = none */
     uint8_t joint[JOINT_PARAMS];            /* 0..100: split balance, level A, level B; merge mix, pan A, pan B */
+    uint8_t b_end;                          /* the fork's: column after lane B in row 2 (parallel), 1..5, the cells
+                                               after it carry POST on; 0 = lane B is the whole row (waveod's) */
 };
 
 /*

@@ -174,6 +174,14 @@ static void command(const char *cmd, const char *out_dir)
     } else if (strcmp(a, "preset") == 0) {         /* preset:N (0..239), as the editor protocol loads one */
         rig_load(app_rig(), atoi(b));
         run(200);
+    } else if (strcmp(a, "route") == 0) {          /* route:MODE:SPLIT,MERGE, as the editor's EDIT_ROUTE */
+        int sp = 0, me = 0;
+        sscanf(c, "%d,%d", &sp, &me);
+        rig_route(app_rig(), atoi(b), sp, me);
+        run(200);
+    } else if (strcmp(a, "bend") == 0) {           /* bend:N, where lane B ends in row 2 (EDIT_ROUTE_B) */
+        rig_route_b_end(app_rig(), atoi(b));
+        run(200);
     } else if (strcmp(a, "at") == 0) {               /* at:MS: let time pass up to MS after the last rec= */
         uint32_t t = mark_ms + (uint32_t)atoi(b);
         if (t > sim_ms)

@@ -5,7 +5,9 @@
  *   SÉRIE      row 1 continues in row 2, one output
  *   PARALELO   a split and a merge (diamonds) on row 1: between them lane A, and lane B is the whole row 2 (the
  *              wire leaves the split, runs down the corridor between the rows to the start of row 2, across it
- *              and back up the corridor to the merge)
+ *              and back up the corridor to the merge); the fork's: lane B may end before row 2 does
+ *              (route_b_end), the cells after it carry on after row 1's end (the main wire comes down the right
+ *              side, along the corridor's lower half to there, and out of row 2), lane B going back up there
  *   DUAL L/R   a split and no merge: lane A (row 1 to the end) goes to the left output, row 2 to the right one
  *
  * Below the grid a bar with the selected block (ON / OFF, model ›, its place, EDIT) or, for the split, the
@@ -858,6 +860,17 @@ static void refresh_wires(struct ui_ctx *ui)
         wire_set(&s.wb, b, 5, joint_lit ? C_LABEL : C_WIRE);
         pill(1, X_OUT_LR, Y_A, UI_W - 2 - X_OUT_LR, "OUT L", route_lit);
         pill(2, X_OUT_LR, Y_B, UI_W - 2 - X_OUT_LR, "OUT R", route_lit);
+    } else if (route_b_end(rt) < ROUTE_COLS) {
+        /* the fork's: POST carried on in row 2 after lane B. Three heights in the corridor keep the wires apart:
+           lane B going down (upper), lane B coming back to the merge (middle), the main wire going down (lower) */
+        int xb = gap_x(route_b_end(rt));
+        const int m[][2] = { { X_IN_END, Y_A }, { X_R, Y_A }, { X_R, Y_M + 5 }, { xb + 6, Y_M + 5 },
+                             { xb + 6, Y_B }, { X_OUT, Y_B } };
+        wire_set(&s.wa, m, 6, C_WIRE);
+        const int b[][2] = { { xs, Y_A }, { xs, Y_M - 5 }, { X_L, Y_M - 5 }, { X_L, Y_B }, { xb - 6, Y_B },
+                             { xb - 6, Y_M }, { xm, Y_M }, { xm, Y_A } };
+        wire_set(&s.wb, b, 8, joint_lit ? C_LABEL : C_WIRE);
+        pill(1, X_OUT, Y_B, 31, "OUT", route_lit);
     } else {
         const int b[][2] = { { xs, Y_A }, { xs, Y_M }, { X_L, Y_M }, { X_L, Y_B }, { X_R, Y_B }, { X_R, Y_M },
                              { xm, Y_M }, { xm, Y_A } };
