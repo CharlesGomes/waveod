@@ -31,6 +31,12 @@ int wvp_encode_controls(const struct preset_controls *c, uint8_t *out, unsigned 
 /* A control table from such a chunk (the global table's record, the Studio's); -1 when malformed. */
 int wvp_decode_controls(const uint8_t *in, unsigned len, struct preset_controls *out);
 
+/* The fork's: the modulators as T_MODS' body (MOD_BYTES per one in use, tools/protocol: EDIT_MODS, describe's
+   tail); the length, or -1 when it does not fit. Decoding sets every modulator the data does not name to off. */
+#define WVP_MOD_BYTES 32
+int wvp_encode_mods(const struct preset_mods *mods, uint8_t *out, unsigned max);
+void wvp_decode_mods(const uint8_t *in, unsigned len, struct preset_mods *out);
+
 /* Decode; -1 when the data is not this format (out is then an empty preset). */
 int wvp_decode(const uint8_t *in, unsigned len, struct preset *out);
 

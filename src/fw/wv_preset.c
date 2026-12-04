@@ -136,6 +136,61 @@ static void encode_controls(struct writer *w, const struct preset_controls *c)
     close_chunk(w, b);
 }
 
+_Static_assert(WVP_MOD_BYTES == MOD_BYTES, "one layout");
+
+int wvp_encode_mods(const struct preset_mods *mods, uint8_t *out, unsigned max)
+{
+    unsigned at = 0;
+    for (int i = 0; i < MOD_COUNT; i++) {
+        const struct preset_mod *m = &mods->m[i];
+        if (m->type == MOD_OFF)
+            continue;
+        if (at + MOD_BYTES > max)
+            return -1;
+        uint8_t *e = out + at;
+        union { float f; uint32_t u; } rate = { .f = m->rate };
+        e[0] = (uint8_t)i;
+        e[1] = m->type;
+        e[2] = m->shape;
+        e[3] = m->sync;
+        for (int k = 0; k < 4; k++)
+            e[4 + k] = (uint8_t)(rate.u >> (8 * k));
+        e[8] = m->steps;
+        e[9] = m->phase;
+        e[10] = m->glide;
+        e[11] = (uint8_t)m->sens;
+        e[12] = (uint8_t)m->attack;
+        e[13] = (uint8_t)(m->attack >> 8);
+        e[14] = (uint8_t)m->release;
+        e[15] = (uint8_t)(m->release >> 8);
+        memcpy(e + 16, m->step, MOD_STEPS);
+        at += MOD_BYTES;
+    }
+    return (int)at;
+}
+
+void wvp_decode_mods(const uint8_t *in, unsigned len, struct preset_mods *out)
+{
+    memset(out, 0, sizeof *out);
+    for (unsigned at = 0; at + MOD_BYTES <= len; at += MOD_BYTES) {
+        const uint8_t *e = in + at;
+        if (e[0] >= MOD_COUNT || e[1] >= MOD_TYPES)
+            continue;
+        struct preset_mod *m = &out->m[e[0]];
+        m->type = e[1];
+        m->shape = e[2] < MS_SHAPES ? e[2] : MS_SINE;
+        m->sync = e[3] <= 11 ? e[3] : 0;
+        m->rate = rdf32(e + 4);
+        m->steps = e[8] >= 1 && e[8] <= MOD_STEPS ? e[8] : MOD_STEPS;
+        m->phase = e[9];
+        m->glide = e[10];
+        m->sens = (int8_t)e[11];
+        m->attack = rd16(e + 12);
+        m->release = rd16(e + 14);
+        memcpy(m->step, e + 16, MOD_STEPS);
+    }
+}
+
 int wvp_encode_controls(const struct preset_controls *c, uint8_t *out, unsigned max)
 {
     struct writer w = { out, 0, max, 0 };
@@ -259,24 +314,10 @@ int wvp_encode(const struct preset *p, uint8_t *out, unsigned max)
     /* modulators: {u8 index, type, shape, sync, f32 rate, u8 steps, phase, glide, i8 sens, u16 attack, release,
        u8 step[16]} per one in use */
     if (preset_mods_used(&p->mods)) {
+        uint8_t body[MOD_COUNT * MOD_BYTES];
+        int n = wvp_encode_mods(&p->mods, body, sizeof body);
         b = open_chunk(&w, T_MODS);
-        for (int i = 0; i < MOD_COUNT; i++) {
-            const struct preset_mod *m = &p->mods.m[i];
-            if (m->type == MOD_OFF)
-                continue;
-            put8(&w, i);
-            put8(&w, m->type);
-            put8(&w, m->shape);
-            put8(&w, m->sync);
-            putf(&w, m->rate);
-            put8(&w, m->steps);
-            put8(&w, m->phase);
-            put8(&w, m->glide);
-            put8(&w, (uint8_t)m->sens);
-            put16(&w, m->attack);
-            put16(&w, m->release);
-            put(&w, m->step, MOD_STEPS);
-        }
+        put(&w, body, (unsigned)(n < 0 ? 0 : n));
         close_chunk(&w, b);
     }
 
@@ -512,23 +553,7 @@ int wvp_decode(const uint8_t *in, unsigned len, struct preset *out)
             }
             break;
         case T_MODS:
-            for (unsigned at = 0; at + MOD_BYTES <= n; at += MOD_BYTES) {
-                const uint8_t *e = b + at;
-                if (e[0] >= MOD_COUNT || e[1] >= MOD_TYPES)
-                    continue;
-                struct preset_mod *m = &out->mods.m[e[0]];
-                m->type = e[1];
-                m->shape = e[2] < MS_SHAPES ? e[2] : MS_SINE;
-                m->sync = e[3] <= 11 ? e[3] : 0;
-                m->rate = rdf32(e + 4);
-                m->steps = e[8] >= 1 && e[8] <= MOD_STEPS ? e[8] : MOD_STEPS;
-                m->phase = e[9];
-                m->glide = e[10];
-                m->sens = (int8_t)e[11];
-                m->attack = rd16(e + 12);
-                m->release = rd16(e + 14);
-                memcpy(m->step, e + 16, MOD_STEPS);
-            }
+            wvp_decode_mods(b, n, &out->mods);
             break;
         default:
             break;                          /* a later version's */

@@ -100,6 +100,18 @@ static void test_chunk(void)
     int ok = n > n0 && wvp_decode(buf, (unsigned)n, &q) == 0 && memcmp(&p.mods, &q.mods, sizeof p.mods) == 0;
     CHECK(ok, "modulators kept through waveod's format (%d bytes more)", n - n0);
     CHECK(q.mods.m[0].type == MOD_OFF && q.mods.m[2].type == MOD_OFF, "the unused ones stay off");
+
+    /* the fork's EDIT_MODS / describe tail: the body alone, a modulator left out goes off */
+    uint8_t body[MOD_COUNT * WVP_MOD_BYTES];
+    struct preset_mods back;
+    memset(&back, 0x55, sizeof back);
+    int nb = wvp_encode_mods(&p.mods, body, sizeof body);
+    wvp_decode_mods(body, (unsigned)nb, &back);
+    CHECK(nb == 2 * WVP_MOD_BYTES && memcmp(&p.mods, &back, sizeof back) == 0,
+          "modulators kept through the EDIT_MODS body (%d bytes)", nb);
+    wvp_decode_mods(body, 0, &back);
+    CHECK(!preset_mods_used(&back), "an empty EDIT_MODS body turns every modulator off");
+    CHECK(wvp_encode_mods(&p.mods, body, WVP_MOD_BYTES) == -1, "a body that does not fit: -1");
 }
 
 /* a modulator linked to a parameter of preset 01A moves the chain's knob */

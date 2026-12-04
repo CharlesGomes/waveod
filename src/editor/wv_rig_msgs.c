@@ -30,6 +30,7 @@
 #include "fw/wv_preset.h"
 #include "model/param_format.h"
 #include "model/rig.h"
+#include "model/modulation.h"
 #include "model/route.h"
 #include "platform/audio.h"
 #include "platform/sdram.h"
@@ -65,6 +66,8 @@ enum edit_op {
     EDIT_CTRL56,        /* CTRL a + 5 (a = 0 / 1) switches the blocks of mask b (bit = slot) */
     EDIT_CONTROLS,      /* the edited preset's control table: its chunk (fw/wv_preset.h: u8 11, u16 n, body) after v */
     EDIT_ROUTE_B,       /* lane B ends at column a of row 2 (1..5; 6 = the whole row), POST carried on after it */
+    EDIT_MODS,          /* the edited preset's four modulators: T_MODS' body (fw/wv_preset.h, WVP_MOD_BYTES per one
+                           on; one not named goes off) after v */
 };
 
 /* the DSP load in %: the slowest block since the screen last read the meters, against the block period (as
@@ -377,10 +380,21 @@ static void edit(const struct msg *m)
             r->preset.controls = c;
             memset(r->midi_sent, 0, sizeof r->midi_sent);
             rig_set_dirty(r, 1);
+            modulation_update(r, 0);        /* the modulators' links (rig_set_dirty moves gen only once) */
             res = 0;
         } else {
             res = -12;
         }
+        break;
+    }
+    case EDIT_MODS: {
+        struct preset_mods mods;
+        wvp_decode_mods(m->len > 28 ? m->data + 28 : m->data, m->len > 28 ? m->len - 28 : 0, &mods);
+        int restart = memcmp(&mods, &r->preset.mods, sizeof mods) != 0;
+        r->preset.mods = mods;
+        rig_set_dirty(r, 1);
+        modulation_update(r, restart);      /* from their start, as the preset loading would */
+        res = 0;
         break;
     }
     case EDIT_FS_MODE:

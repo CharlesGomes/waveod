@@ -25,7 +25,9 @@
  *                                                                     order {u8 slot, i8 menu, u8 n, name, u8
  *                                                                     parameters, per parameter (library order)
  *                                                                     {u8 knob, u8 n, name, f32 min, max, step}}}
- *                                                                     (routing blocks left out)
+ *                                                                     (routing blocks left out); the fork's
+ *                                                                     tail: u8 n, n modulators (wv_preset.h
+ *                                                                     wvp_encode_mods)
  *   0x1F000009 global  {}                                        -> the global control table as its chunk (as
  *                                                                     describe's; fw/presets.c)
  *   0x1F00000A global put {u32 n, the chunk}                     -> {i32 error}; stored and played at once (the
@@ -376,6 +378,13 @@ static void describe(const struct msg *m)
             out[np_at]++;
         }
         out[count_at]++;
+    }
+    /* the fork's tail: the edited / stored preset's modulators, u8 n then n x WVP_MOD_BYTES (readers of the
+       blocks stop before it) */
+    if (at + 1 + MOD_COUNT * WVP_MOD_BYTES <= WV_CHUNK) {
+        int n = wvp_encode_mods(&p->mods, out + at + 1, MOD_COUNT * WVP_MOD_BYTES);
+        out[at] = (uint8_t)(n > 0 ? n / WVP_MOD_BYTES : 0);
+        at += 1 + (unsigned)(n > 0 ? n : 0);
     }
     reply(m->cmd, out, at);
 }
