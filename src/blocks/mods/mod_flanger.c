@@ -7,6 +7,9 @@
  * (13 + 119 Depth) samples back (linear interpolation). Out: 0.8 x + 0.5 x the read. Depth, Pre Delay, Feedback and
  * the rate glide 0.00022676 of the way to the knobs each sample, the rate from 0; the count n starts over at one
  * period.
+ *
+ * ProMod: the original feeds the left input to both lines and both dry paths. Here the right line and the right dry
+ * take the right input, so after the amps of an L/R route each amp stays on its side; a mono input sounds the same.
  */
 #include "mod.h"
 
@@ -53,17 +56,16 @@ static void process(void *state, const struct wvfx_io *io)
         s->depth += dd;
         s->pre += dp;
         s->feedback += df;
-        float period = 1.0f / s->rate, x = p[0];
+        float period = 1.0f / s->rate, x = p[0], xr = p[1];
         float h = st_sinf((s->rate * 6.2831854820251465f) * (float)s->n) * 0.5f;
         s->n++;
         if (period <= (float)s->n)
             s->n = 0;
         float pre = st_fma(s->pre, 105.0f, 5.0f), width = st_fma(s->depth, 119.0f, 13.0f);
         s->fl = mod_line_run(&s->l, st_fma(s->fl, s->feedback, x), st_fma(h + 0.5f, width, pre));
-        s->fr = mod_line_run(&s->r, st_fma(s->fr, s->feedback, x), st_fma(0.5f - h, width, pre));
-        float dry = x * 0.800000011920929f;
-        p[0] = st_fma(s->fl, 0.5f, dry);
-        p[1] = st_fma(s->fr, 0.5f, dry);
+        s->fr = mod_line_run(&s->r, st_fma(s->fr, s->feedback, xr), st_fma(0.5f - h, width, pre));
+        p[0] = st_fma(s->fl, 0.5f, x * 0.800000011920929f);
+        p[1] = st_fma(s->fr, 0.5f, xr * 0.800000011920929f);
     }
 }
 

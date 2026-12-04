@@ -7,6 +7,9 @@
  * w = u/4 + (u/2)^4 u/4 and the four 1st-order allpasses (`ap1`) from k = 441 w: (k - 10, -k - 10; -k + 10, k + 10).
  * Out: stage 4 + the input. Depth (d) and the rate glide 0.00022676 of the way to the knobs each sample; the Init
  * takes Depth / 100, the Process Depth / 255 (kept), the rate starts at 0.
+ *
+ * ProMod: the original feeds the left input to both outputs' stages and dry paths. Here the right output's take the
+ * right input, so after the amps of an L/R route each amp stays on its side; a mono input sounds the same.
  */
 #include "mod.h"
 
@@ -61,15 +64,15 @@ static void process(void *state, const struct wvfx_io *io)
     for (int i = 0; i < io->frames; i++, p += 2) {
         s->rate += dr;
         s->depth += dd;
-        float period = 1.0f / s->rate, x = p[0];
+        float period = 1.0f / s->rate, x = p[0], xr = p[1];
         float t = st_asinf(st_sinf((s->rate * 6.2831854820251465f) * (float)s->n)) * 0.31830987334251404f;
         const struct ap1 cl = sweep((t + 0.5f) * s->depth), cr = sweep((0.5f - t) * s->depth);
-        float l = stages(&cl, s->l, x), r = stages(&cr, s->r, x);
+        float l = stages(&cl, s->l, x), r = stages(&cr, s->r, xr);
         s->n++;
         if (period <= (float)s->n)
             s->n = 0;
         p[0] = l + x;
-        p[1] = r + x;
+        p[1] = r + xr;
     }
 }
 

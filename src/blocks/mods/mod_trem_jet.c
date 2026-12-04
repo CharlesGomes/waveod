@@ -7,6 +7,9 @@
  * r n)) (13 + 119 Flg Depth) samples back (linear interpolation). Out: (0.8 x + 0.7 x the read, in double) x
  * (1 - t + t (0.5 + 0.5 sin(2 pi r' n'))), t = Trm Depth. Both depths, Feedback and both rates glide 0.00022676 of
  * the way to the knobs each sample (the rates from 0); each LFO counts its own samples, starting over at one period.
+ *
+ * ProMod: the original feeds the left input to both lines and both dry paths. Here the right line and the right dry
+ * take the right input, so after the amps of an L/R route each amp stays on its side; a mono input sounds the same.
  */
 #include "mod.h"
 
@@ -62,7 +65,7 @@ static void process(void *state, const struct wvfx_io *io)
         s->depth += dd;
         s->feedback += df;
         s->trem += dt;
-        float period = 1.0f / s->rate, trem_period = 1.0f / s->trem_rate, x = p[0];
+        float period = 1.0f / s->rate, trem_period = 1.0f / s->trem_rate, x = p[0], xr = p[1];
         float h = st_sinf((s->rate * 6.2831854820251465f) * (float)s->n) * 0.5f;
         float lfo = st_sinf((s->trem_rate * 6.2831854820251465f) * (float)s->trem_n);
         s->n++;
@@ -73,11 +76,11 @@ static void process(void *state, const struct wvfx_io *io)
             s->trem_n = 0;
         float width = st_fma(s->depth, 119.0f, 13.0f);
         s->fl = mod_line_run(&s->l, line_in(x, s->fl, s->feedback), st_fma(h + 0.5f, width, 44.099998474121094f));
-        s->fr = mod_line_run(&s->r, line_in(x, s->fr, s->feedback), st_fma(0.5f - h, width, 44.099998474121094f));
+        s->fr = mod_line_run(&s->r, line_in(xr, s->fr, s->feedback), st_fma(0.5f - h, width, 44.099998474121094f));
         float g = st_fma(st_fma(lfo, 0.5f, 0.5f), s->trem, 1.0f - s->trem);
-        double dry = (double)x * 0.8;
+        double dry = (double)x * 0.8, dryr = (double)xr * 0.8;
         p[0] = g * (float)st_fmad((double)s->fl, 0.7, dry);
-        p[1] = g * (float)st_fmad((double)s->fr, 0.7, dry);
+        p[1] = g * (float)st_fmad((double)s->fr, 0.7, dryr);
     }
 }
 

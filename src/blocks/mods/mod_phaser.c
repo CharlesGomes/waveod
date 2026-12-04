@@ -7,6 +7,9 @@
  * +m, the right's from -m); stage 2 takes stage 1's output less 0.44 x the last stage-4 output (the feedback). Out:
  * stage 4 + the input. The rate glides 0.00022676 of the way to the knob each sample, from 0; the sample count n
  * starts over once it reaches one period.
+ *
+ * ProMod: the original feeds the left input to both outputs' stages and dry paths. Here the right output's take the
+ * right input, so after the amps of an L/R route each amp stays on its side; a mono input sounds the same.
  */
 #include "mod.h"
 
@@ -47,18 +50,18 @@ static void process(void *state, const struct wvfx_io *io)
     float *p = io->io;
     for (int i = 0; i < io->frames; i++, p += 2) {
         s->rate += dr;
-        float period = 1.0f / s->rate, x = p[0];
+        float period = 1.0f / s->rate, x = p[0], xr = p[1];
         float m = st_sinf((s->rate * 6.2831854820251465f) * (float)s->n) * 0.08567400276660919f;
         const struct ap1 cl = { m + 0.16505084931850433f, -0.18566514551639557f - m, -0.16505084931850433f - m,
                                 m + 0.18566514551639557f };
         const struct ap1 cr = { 0.16505084931850433f - m, m + -0.18566514551639557f, m + -0.16505084931850433f,
                                 0.18566514551639557f - m };
-        float l = phaser_run(&cl, s->l, x), r = phaser_run(&cr, s->r, x);
+        float l = phaser_run(&cl, s->l, x), r = phaser_run(&cr, s->r, xr);
         s->n++;
         if (period <= (float)s->n)
             s->n = 0;
         p[0] = l + x;
-        p[1] = r + x;
+        p[1] = r + xr;
     }
 }
 

@@ -8,6 +8,9 @@
  * less 0.44 x the output's last stage-4 output, computed in double. The panner: each output (stage 4 + the input)
  * x (1 - p + p (0.5 +- 0.5 sin(2 pi r' n'))), p = Pan Depth. Both depths and both rates glide 0.00022676 of the way
  * to the knobs each sample (the rates from 0); each LFO counts its own samples, starting over at one period.
+ *
+ * ProMod: the original feeds the left input to both outputs' stages and dry paths. Here the right output's take the
+ * right input, so after the amps of an L/R route each amp stays on its side; a mono input sounds the same.
  */
 #include "mod.h"
 
@@ -69,7 +72,7 @@ static void process(void *state, const struct wvfx_io *io)
         s->pan_rate += dq;
         s->depth += dd;
         s->pan += dp;
-        float period = 1.0f / s->rate, pan_period = 1.0f / s->pan_rate, x = p[0];
+        float period = 1.0f / s->rate, pan_period = 1.0f / s->pan_rate, x = p[0], xr = p[1];
         float lfo = st_sinf((s->rate * 6.2831854820251465f) * (float)s->n);
         float pan = st_sinf((s->pan_rate * 6.2831854820251465f) * (float)s->pan_n) * 0.5f;
         s->n++;
@@ -80,9 +83,9 @@ static void process(void *state, const struct wvfx_io *io)
             s->pan_n = 0;
         float e = st_tanf(st_fma(s->depth * 0.05699034035205841f, st_fma(lfo, 0.5f, 0.5f), 0.014247586019337177f));
         float g = (e + -1.0f) / (e + 1.0f);
-        float l = stages(s->l, x, g), r = stages(s->r, x, g), dry = 1.0f - s->pan;
+        float l = stages(s->l, x, g), r = stages(s->r, xr, g), dry = 1.0f - s->pan;
         p[0] = st_fma(pan + 0.5f, s->pan, dry) * (l + x);
-        p[1] = st_fma(0.5f - pan, s->pan, dry) * (r + x);
+        p[1] = st_fma(0.5f - pan, s->pan, dry) * (r + xr);
     }
 }
 
