@@ -6,6 +6,9 @@
  * The LFO: asin(sin(2 pi r n)) 2 / pi clipped to +-0.5, doubled and clipped to +-0.625. The gain as the Sine Trem's:
  * x - d (x - (0.5 + 0.8 t) x), x Volume, then the fixed tone section x 2 on each output (`trem.h`); the left one sums
  * its terms in another order, so the two outputs may differ in the last bit.
+ *
+ * ProMod: the original feeds the left input to both outputs. Here the right output's path takes the right input, so
+ * after the amps of an L/R route each amp stays on its side; a mono input sounds the same.
  */
 #include "trem.h"
 
@@ -48,13 +51,14 @@ static void process(void *state, const struct wvfx_io *io)
     trem_block(&s->t, k[0], k[2], rate);
     float *p = io->io;
     for (int i = 0; i < io->frames; i++, p += 2) {
-        float ph = trem_step(&s->t), period = 1.0f / s->t.rate, x = p[0];
+        float ph = trem_step(&s->t), period = 1.0f / s->t.rate, x = p[0], xr = p[1];
         float t = st_asinf(st_sinf(ph)) * 0.6366197466850281f;
         t = __builtin_fmaxf(__builtin_fminf(t, 0.5f), -0.5f);                         /* VMINNM, VMAXNM */
         t = __builtin_fmaxf(__builtin_fminf(t + t, 0.625f), -0.625f);
         float g = st_fma(t, -0.800000011920929f, -0.5f);
         float u = st_fms(st_fma(g, x, x), s->t.depth, x) * s->t.volume;
-        float l = tone_left(&TREM_TONE, &s->left, u), r = sos_run_div(&TREM_TONE, &s->right, u);
+        float ur = st_fms(st_fma(g, xr, xr), s->t.depth, xr) * s->t.volume;
+        float l = tone_left(&TREM_TONE, &s->left, u), r = sos_run_div(&TREM_TONE, &s->right, ur);
         trem_count(&s->t, period);
         p[0] = l + l;
         p[1] = r + r;

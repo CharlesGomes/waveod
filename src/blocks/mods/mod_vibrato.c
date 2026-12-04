@@ -6,6 +6,9 @@
  * Each line is read 10 + 111 (1 +- sin(2 pi r n)) d samples back, between two samples (linear interpolation), x
  * Volume. Depth (d), Volume and the rate glide 0.00022676 of the way to the knobs each sample, the rate from 0; the
  * sample count n starts over at one period.
+ *
+ * ProMod: the original feeds the left input to both outputs. Here the right output's path takes the right input, so
+ * after the amps of an L/R route each amp stays on its side; a mono input sounds the same.
  */
 #include "mod.h"
 
@@ -47,13 +50,13 @@ static void process(void *state, const struct wvfx_io *io)
         s->rate += dr;
         s->depth += dd;
         s->volume += dv;
-        float period = 1.0f / s->rate, x = p[0];
+        float period = 1.0f / s->rate, x = p[0], xr = p[1];
         float m = st_sinf((s->rate * 6.2831854820251465f) * (float)s->n) * 111.0f;
         s->n++;
         if (period <= (float)s->n)
             s->n = 0;
         float l = mod_line_run(&s->l, x, st_fma(m + 111.0f, s->depth, 10.0f));
-        float r = mod_line_run(&s->r, x, st_fma(111.0f - m, s->depth, 10.0f));
+        float r = mod_line_run(&s->r, xr, st_fma(111.0f - m, s->depth, 10.0f));
         p[0] = l * s->volume;
         p[1] = r * s->volume;
     }

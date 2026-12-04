@@ -7,6 +7,10 @@
  * samples back (linear interpolation), each through a fixed 4th-order band pass (no x2 term), a 2nd-order low pass
  * and a 3rd-order section. Depth (d) and the rate glide 0.00022676 of the way to the knobs each sample, the rate from
  * 0; the count n starts over at one period. (The sections' a0, all 1, are divided or multiplied in: exact.)
+ *
+ * ProMod: the original runs the input filters on the left input for both outputs. Here, from the first block whose two
+ * inputs differ (the dual amp's L / R), a second copy runs on the right input for the right output; until then one
+ * runs, as the original, at its cost.
  */
 #include "chorus.h"
 
@@ -65,7 +69,8 @@ struct voice {
 struct state {
     float depth, rate;
     int n;
-    struct sos_state in1, in2;
+    struct sos_state in1, in2, in1r, in2r;      /* in1r, in2r: the right input's, once split */
+    int split;
     struct voice l, r;
 };
 
@@ -94,6 +99,15 @@ static void process(void *state, const struct wvfx_io *io)
     float dd = (k[0] * 0.01f - s->depth) * 0.0002267600066261366f;
     float dr = (rate - s->rate) * 0.0002267600066261366f;
     float *p = io->io;
+    if (!s->split) {
+        for (int i = 0; i < io->frames && !s->split; i++)
+            s->split = p[2 * i] != p[2 * i + 1];
+        if (s->split)
+            {
+            s->in1r = s->in1;
+            s->in2r = s->in2;
+        }
+    }
     for (int i = 0; i < io->frames; i++, p += 2) {
         s->depth += dd;
         s->rate += dr;
@@ -101,10 +115,11 @@ static void process(void *state, const struct wvfx_io *io)
         float m = st_sinf((s->rate * 6.2831854820251465f) * (float)s->n) * 34.5f;
         s->n++;
         float w = sos_run_div(&IN2, &s->in2, sos_run_div(&IN1, &s->in1, p[0]));
+        float wr = s->split ? sos_run_div(&IN2, &s->in2r, sos_run_div(&IN1, &s->in1r, p[1])) : w;
         if (period <= (float)s->n)
             s->n = 0;
         p[0] = voice_run(&s->l, w, st_fma(m + 34.5f, s->depth, 20.0f));
-        p[1] = voice_run(&s->r, w, st_fma(34.5f - m, s->depth, 20.0f));
+        p[1] = voice_run(&s->r, wr, st_fma(34.5f - m, s->depth, 20.0f));
     }
 }
 

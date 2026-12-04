@@ -9,6 +9,9 @@
  * a0 = u + A0. Mode 0 (Chorus) mixes the input in and feeds 0.35 x the last stage-4 output back; Mode 1 (Vibrato)
  * neither: the mix c (1 at Mode 0, else 0) glides. Out: (stage 4 + c x) Volume. Depth (d), Volume, c and the rate
  * glide 0.00022676 of the way to the knobs each sample, the rate from 0; the count n starts over at one period.
+ *
+ * ProMod: the original feeds the left input to both outputs. Here the right output's path takes the right input, so
+ * after the amps of an L/R route each amp stays on its side; a mono input sounds the same.
  */
 #include "mod.h"
 
@@ -94,8 +97,8 @@ static void process(void *state, const struct wvfx_io *io)
         ry[k] = s->r[k].y1;
     }
     for (int i = 0; i < n; i++) {
-        float x = p[2 * i], ul = U[0][i], ur = U[1][i];
-        float a = st_fma(FB[i], ly[3], x), b = st_fma(FB[i], ry[3], x);
+        float x = p[2 * i], xr = p[2 * i + 1], ul = U[0][i], ur = U[1][i];
+        float a = st_fma(FB[i], ly[3], x), b = st_fma(FB[i], ry[3], xr);
 #pragma clang loop unroll(full)
         for (int k = 0; k < 4; k++) {
             float ya = st_fma(ly[k], ul - STAGE[k][2], st_fma(lx[k], STAGE[k][1] - ul, a * (ul + STAGE[k][0])))
@@ -109,9 +112,8 @@ static void process(void *state, const struct wvfx_io *io)
             a = ya;
             b = yb;
         }
-        float dry = D[i] * x;
-        p[2 * i] = (a + dry) * V[i];
-        p[2 * i + 1] = (b + dry) * V[i];
+        p[2 * i] = (a + D[i] * x) * V[i];
+        p[2 * i + 1] = (b + D[i] * xr) * V[i];
     }
     for (int k = 0; k < 4; k++) {
         s->l[k] = (struct ap1_state){ lx[k], ly[k] };

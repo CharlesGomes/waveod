@@ -6,6 +6,9 @@
  * The LFO: asin(sin(4 pi r n)) 2 / pi, a triangle at twice the rate r, clipped to +-0.5 (so a trapezoid), its sample
  * count n starting over once it reaches 1 / r. The outputs: x - d x + d x (0.5 +- t). Depth (d) and the rate move
  * 0.00022676 of the way to the knobs each sample, from where they were at the block's start; the rate starts at 0.
+ *
+ * ProMod: the original feeds the left input to both outputs. Here the right output's path takes the right input, so
+ * after the amps of an L/R route each amp stays on its side; a mono input sounds the same.
  */
 #include "mod.h"
 
@@ -41,13 +44,14 @@ static void process(void *state, const struct wvfx_io *io)
     for (int i = 0; i < io->frames; i++, p += 2) {
         s->rate += dr;
         s->depth += dd;
-        float x = p[0], period = 1.0f / s->rate;
+        float x = p[0], xr = p[1], period = 1.0f / s->rate;
         float t = st_asinf(st_sinf((s->rate * 12.566370964050293f) * (float)s->n)) * 0.6366197466850281f;
         t = __builtin_fmaxf(__builtin_fminf(t, 0.5f), -0.5f);     /* VMINNM, VMAXNM */
         s->n++;
         float dry = st_fms(s->depth, x, x), wet = s->depth * x;
+        float dryr = st_fms(s->depth, xr, xr), wetr = s->depth * xr;
         p[0] = st_fma(wet, t + 0.5f, dry);
-        p[1] = st_fma(wet, 0.5f - t, dry);
+        p[1] = st_fma(wetr, 0.5f - t, dryr);
         if (period <= (float)s->n)
             s->n = 0;
     }

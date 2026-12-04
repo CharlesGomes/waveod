@@ -6,6 +6,10 @@
  * The LFO: the sign of sin(2 pi r n) (+-1) through a 50-sample moving sum, x 0.02 (a square with ramped edges),
  * clipped to +-b with b = 1 - 0.0075 Bias, mapped to v = 0.5 + 0.5 t / b. The gain: x + d (v x - x), x Volume, then
  * the fixed tone section x 2 (`trem.h`; run once per output on the same samples in the original: the same result).
+ *
+ * ProMod: the original runs one gain and tone section on the left input for both outputs. Here, from the first
+ * block whose two inputs differ (the dual amp's L / R), a second copy runs on the right input for the right output;
+ * until then one runs, as the original, at its cost.
  */
 #include "trem.h"
 
@@ -19,7 +23,8 @@ static const struct wvfx_param params[] = {
 
 struct state {
     struct trem t;
-    struct sos_state tone;
+    struct sos_state tone, toner;       /* toner: the right output's, once split */
+    int split;
     float queue[50], sum;               /* the moving sum's last 50 signs */
     int head;
 };
@@ -43,8 +48,14 @@ static void process(void *state, const struct wvfx_io *io)
     float b = st_fma(k[4], -0.007499999832361937f, 1.0f);
     trem_block(&s->t, k[0], k[2], rate);
     float *p = io->io;
+    if (!s->split) {
+        for (int i = 0; i < io->frames && !s->split; i++)
+            s->split = p[2 * i] != p[2 * i + 1];
+        if (s->split)
+            s->toner = s->tone;
+    }
     for (int i = 0; i < io->frames; i++, p += 2) {
-        float ph = trem_step(&s->t), period = 1.0f / s->t.rate, x = p[0];
+        float ph = trem_step(&s->t), period = 1.0f / s->t.rate, x = p[0], xr = p[1];
         float sign = st_sinf(ph) > 0.0f ? 1.0f : -1.0f;
         s->sum = (s->sum - s->queue[s->head]) + sign;
         s->queue[s->head] = sign;
@@ -53,9 +64,12 @@ static void process(void *state, const struct wvfx_io *io)
         float v = (t * 0.5f) / b + 0.5f;
         float u = st_fma(st_fma(v, x, -x), s->t.depth, x) * s->t.volume;
         float y = sos_run_div(&TREM_TONE, &s->tone, u);
+        float yr = y;
+        if (s->split)
+            yr = sos_run_div(&TREM_TONE, &s->toner, st_fma(st_fma(v, xr, -xr), s->t.depth, xr) * s->t.volume);
         trem_count(&s->t, period);
         p[0] = y + y;
-        p[1] = y + y;
+        p[1] = yr + yr;
     }
 }
 

@@ -13,6 +13,10 @@
  * still on its way, so it keeps the value one step short of the knob (kept). Volume and the rate glide 0.00022676 of
  * the way to the knobs each sample; the rate starts at the knob's (the Init reads the tempo: here the first process
  * call does, from the Init's knobs). The count n starts over at one period.
+ *
+ * ProMod: the original runs the input filter on the left input for both outputs. Here, from the first block whose two
+ * inputs differ (the dual amp's L / R), a second copy runs on the right input for the right output; until then one
+ * runs, as the original, at its cost.
  */
 #include "chorus.h"
 
@@ -37,7 +41,8 @@ struct state {
     int n, started;
     struct fos lpc;                     /* the 1st-order low pass, a0 in lpa0 */
     float lpa0;
-    struct fos_state in;
+    struct fos_state in, inr;           /* inr: the right input's, once split */
+    int split;
     struct voice l, r;
 };
 
@@ -112,13 +117,21 @@ static void process(void *state, const struct wvfx_io *io)
     float dr = (rate - s->rate) * 0.0002267600066261366f;
     double fb = st_fmad((double)s->depth, 0.3, 0.5);
     float *p = io->io;
+    if (!s->split) {
+        for (int i = 0; i < io->frames && !s->split; i++)
+            s->split = p[2 * i] != p[2 * i + 1];
+        if (s->split)
+            s->inr = s->in;
+    }
     for (int i = 0; i < io->frames; i++, p += 2) {
         s->volume += dv;
         s->rate += dr;
         float x = (float)(((double)s->volume * 0.25) * (double)p[0]);
-        float y2 = fos_run_div(&CE_IN, 1.0f, &s->in, x), period = 1.0f / s->rate;
+        float y2 = fos_run_div(&CE_IN, 1.0f, &s->in, x), period = 1.0f / s->rate, y2r = y2;
+        if (s->split)
+            y2r = fos_run_div(&CE_IN, 1.0f, &s->inr, (float)(((double)s->volume * 0.25) * (double)p[1]));
         float in_l = (float)st_fmad(fb, (double)s->l.last, (double)y2);
-        float in_r = (float)st_fmad(fb, (double)s->r.last, (double)y2);
+        float in_r = (float)st_fmad(fb, (double)s->r.last, (double)y2r);
         float m = st_sinf((s->rate * 6.2831854820251465f) * (float)s->n) * 87.0f;
         s->n++;
         if (period <= (float)s->n)
@@ -126,9 +139,8 @@ static void process(void *state, const struct wvfx_io *io)
         float dl = (float)st_fmad((double)((m + 87.0f) * s->depth), 0.5, 2.0) + 80.0f;
         float dr2 = (float)st_fmad((double)((87.0f - m) * s->depth), 0.5, 2.0) + 80.0f;
         float l = voice_run(&s->l, s, in_l, dl, 0), r = voice_run(&s->r, s, in_r, dr2, 1);
-        float dry = y2 * 0.06666599959135056f;
-        p[0] = st_fma(l, 0.6800000071525574f, dry);
-        p[1] = st_fma(r, 0.6800000071525574f, dry);
+        p[0] = st_fma(l, 0.6800000071525574f, y2 * 0.06666599959135056f);
+        p[1] = st_fma(r, 0.6800000071525574f, y2r * 0.06666599959135056f);
     }
 }
 

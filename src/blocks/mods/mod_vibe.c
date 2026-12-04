@@ -7,6 +7,9 @@
  * coefficients are u plus constants (the original's photocell stages); the input gets 0.12 x the output's last
  * stage-4 output back. Out: stage 4 + the input. Depth (d) and the rate glide 0.00022676 of the way to the knobs each
  * sample, the rate from 0; the sample count n starts over at one period.
+ *
+ * ProMod: the original feeds the left input to both outputs. Here the right output's path takes the right input, so
+ * after the amps of an L/R route each amp stays on its side; a mono input sounds the same.
  */
 #include "mod.h"
 
@@ -79,16 +82,16 @@ static void process(void *state, const struct wvfx_io *io)
     for (int i = 0; i < io->frames; i++, p += 2) {
         s->rate += dr;
         s->depth += dd;
-        float period = 1.0f / s->rate, x = p[0];
+        float period = 1.0f / s->rate, x = p[0], xr = p[1];
         float h = st_sinf((s->rate * 6.2831854820251465f) * (float)s->n) * 0.5f;
         float ul = (h + 0.5f) * s->depth, ur = (0.5f - h) * s->depth;
         float l = vibe_run(&s->l, ul, st_fma(s->l.s1[2].y1, 0.11999999731779099f, x));
-        float r = vibe_run(&s->r, ur, st_fma(s->r.s1[2].y1, 0.11999999731779099f, x));
+        float r = vibe_run(&s->r, ur, st_fma(s->r.s1[2].y1, 0.11999999731779099f, xr));
         s->n++;
         if (period <= (float)s->n)
             s->n = 0;
         p[0] = l + x;
-        p[1] = r + x;
+        p[1] = r + xr;
     }
 }
 

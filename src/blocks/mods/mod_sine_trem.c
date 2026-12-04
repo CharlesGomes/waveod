@@ -5,6 +5,10 @@
  *
  * The LFO: sin(2 pi r n) clipped to +-0.625. The gain: x - d (x - (0.5 + 0.8 t) x), x Volume, then the fixed tone
  * section x 2 (`trem.h`; the original runs it twice, once per output, on the same samples: the same result).
+ *
+ * ProMod: the original runs one gain and tone section on the left input for both outputs. Here, from the first
+ * block whose two inputs differ (the dual amp's L / R), a second copy runs on the right input for the right output;
+ * until then one runs, as the original, at its cost.
  */
 #include "trem.h"
 
@@ -17,7 +21,8 @@ static const struct wvfx_param params[] = {
 
 struct state {
     struct trem t;
-    struct sos_state tone;
+    struct sos_state tone, toner;       /* toner: the right output's, once split */
+    int split;
 };
 
 static int init(void *state, void *buffer, const struct wvfx_env *env, const float *k)
@@ -38,15 +43,24 @@ static void process(void *state, const struct wvfx_io *io)
         return;
     trem_block(&s->t, k[0], k[2], rate);
     float *p = io->io;
+    if (!s->split) {
+        for (int i = 0; i < io->frames && !s->split; i++)
+            s->split = p[2 * i] != p[2 * i + 1];
+        if (s->split)
+            s->toner = s->tone;
+    }
     for (int i = 0; i < io->frames; i++, p += 2) {
-        float ph = trem_step(&s->t), period = 1.0f / s->t.rate, x = p[0];
+        float ph = trem_step(&s->t), period = 1.0f / s->t.rate, x = p[0], xr = p[1];
         float t = __builtin_fmaxf(__builtin_fminf(st_sinf(ph), 0.625f), -0.625f);     /* VMINNM, VMAXNM */
         float g = st_fma(t, -0.800000011920929f, -0.5f);
         float u = st_fms(st_fma(g, x, x), s->t.depth, x) * s->t.volume;
         float y = sos_run_div(&TREM_TONE, &s->tone, u);
+        float yr = y;
+        if (s->split)
+            yr = sos_run_div(&TREM_TONE, &s->toner, st_fms(st_fma(g, xr, xr), s->t.depth, xr) * s->t.volume);
         trem_count(&s->t, period);
         p[0] = y + y;
-        p[1] = y + y;
+        p[1] = yr + yr;
     }
 }
 
