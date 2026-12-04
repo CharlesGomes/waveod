@@ -14,6 +14,11 @@
  * glide 0.00022676 of the way to the knobs each sample (with Sync on the time jumps). Bypassed with Trail on the line
  * runs on its feedback alone; with Trail at 0 it is cleared once (the filters run on) and the signal passes. The Init
  * reads the tempo: here the first process call does.
+ *
+ * ProMod: the original takes the left input alone and puts the same result on both outputs. Here each output runs its
+ * own input and output filters, and the echo takes the two inputs' mean, so after the amps of an L/R route each amp's
+ * dry stays on its side and both amps repeat; a mono input sounds the same (the mean of two equal values is that
+ * value).
  */
 #include "dly.h"
 
@@ -107,7 +112,7 @@ struct state {
     float time0, sync0;                 /* the Init's Time and Sync, for the first process call */
     int started, cleared;
     struct dly_line line;
-    struct hist f1, fb, f3, lp, f5, f6, f9;
+    struct hist f1, fb, f3, lp, f5, f6, f9, f1r, f9r;     /* f1r, f9r: the right side's */
     struct stage st;                    /* the shaped points of the reads (amp.h; st.prev: the line's last read) */
 };
 
@@ -188,6 +193,16 @@ static float echo(struct state *s, float in, float len)
     return dly_hold(o, 1.7000000476837158f);
 }
 
+/* the dry and the repeat before the output filter */
+static inline float out_mix(float mix, float dry, float r, int trailing)
+{
+    if (mix < 0.5f)
+        return st_fma(r + r, mix, dry);
+    if (trailing)
+        return dry + r;
+    return st_fma(dry + dry, 1.0f - mix, r);
+}
+
 static int init(void *state, void *buffer, const struct wvfx_env *env, const float *k)
 {
     struct state *s = state;
@@ -213,8 +228,8 @@ static void block(struct state *s, const struct wvfx_io *io, const float *k, flo
                   float dl)
 {
     const int n = io->frames <= WVFX_MAX_FRAMES ? io->frames : WVFX_MAX_FRAMES;
-    float *p = io->io, dry[WVFX_MAX_FRAMES], rep[WVFX_MAX_FRAMES], L[WVFX_MAX_FRAMES], F[WVFX_MAX_FRAMES];
-    float M[WVFX_MAX_FRAMES], buf[STAGE_BLOCK_PTS];
+    float *p = io->io, dry[WVFX_MAX_FRAMES], dryr[WVFX_MAX_FRAMES], rep[WVFX_MAX_FRAMES], L[WVFX_MAX_FRAMES];
+    float F[WVFX_MAX_FRAMES], M[WVFX_MAX_FRAMES], buf[STAGE_BLOCK_PTS];
     for (int i = 0; i < n; i++) {
         s->mix += dm;
         float glided = s->len + dl;
@@ -224,6 +239,7 @@ static void block(struct state *s, const struct wvfx_io *io, const float *k, flo
         F[i] = s->feedback;
         L[i] = s->len;
         dry[i] = biquad(&s->f1, NUM1, DEN1, p[2 * i]);
+        dryr[i] = biquad(&s->f1r, NUM1, DEN1, p[2 * i + 1]);
     }
     /* the reads: sample i's after its write (the line's position then w + 1 + i) */
     for (int i = 0; i < n; i++) {
@@ -242,19 +258,14 @@ static void block(struct state *s, const struct wvfx_io *io, const float *k, flo
         float h = st_fma(-DEN_FB, s->fb.y[1], st_fma(NUM_FB[1], s->fb.x[1], NUM_FB[0] * s->repeat));   /* VFMS */
         s->fb.x[1] = s->fb.x[0] = s->repeat;
         s->fb.y[1] = s->fb.y[0] = h;
-        float in = io->enabled ? st_fma(h, F[i], dry[i]) : h * F[i];
+        float in = io->enabled ? st_fma(h, F[i], (dry[i] + dryr[i]) * 0.5f) : h * F[i];
         dly_write(&s->line, third(&s->f3, NUM3, DEN3, clip17(in)));
         s->repeat = rep[i];
     }
+    int trailing = (int)k[4] == 1 && !io->enabled;
     for (int i = 0; i < n; i++) {
-        float y, r = rep[i];
-        if (M[i] < 0.5f)
-            y = st_fma(r + r, M[i], dry[i]);
-        else if ((int)k[4] == 1 && !io->enabled)
-            y = dry[i] + r;
-        else
-            y = st_fma(dry[i] + dry[i], 1.0f - M[i], r);
-        p[2 * i] = p[2 * i + 1] = biquad(&s->f9, NUM9, DEN9, y);
+        p[2 * i] = biquad(&s->f9, NUM9, DEN9, out_mix(M[i], dry[i], rep[i], trailing));
+        p[2 * i + 1] = biquad(&s->f9r, NUM9, DEN9, out_mix(M[i], dryr[i], rep[i], trailing));
     }
     if (io->enabled)
         s->cleared = 0;
@@ -289,7 +300,7 @@ static void process(void *state, const struct wvfx_io *io)
         float glided = s->len + dl;
         s->feedback += df;
         s->len = k[3] == 1.0f ? target : glided;
-        float x = p[0];
+        float x = p[0], xr = p[1];
         if (!io->enabled && k[4] != 1.0f) {
             if (k[4] == 0.0f && !s->cleared) {
                 s->repeat = 0.0f;
@@ -299,19 +310,15 @@ static void process(void *state, const struct wvfx_io *io)
             }
             continue;
         }
-        float dry = biquad(&s->f1, NUM1, DEN1, x);
+        float dry = biquad(&s->f1, NUM1, DEN1, x), dryr = biquad(&s->f1r, NUM1, DEN1, xr);
         float h = st_fma(-DEN_FB, s->fb.y[1], st_fma(NUM_FB[1], s->fb.x[1], NUM_FB[0] * s->repeat));   /* VFMS */
         s->fb.x[1] = s->fb.x[0] = s->repeat;
         s->fb.y[1] = s->fb.y[0] = h;
-        s->repeat = echo(s, io->enabled ? st_fma(h, s->feedback, dry) : h * s->feedback, s->len);
-        float y;
-        if (s->mix < 0.5f)
-            y = st_fma(s->repeat + s->repeat, s->mix, dry);
-        else if ((int)k[4] == 1 && !io->enabled)
-            y = dry + s->repeat;
-        else
-            y = st_fma(dry + dry, 1.0f - s->mix, s->repeat);
-        p[0] = p[1] = biquad(&s->f9, NUM9, DEN9, y);
+        float in = io->enabled ? st_fma(h, s->feedback, (dry + dryr) * 0.5f) : h * s->feedback;
+        s->repeat = echo(s, in, s->len);
+        int trailing = (int)k[4] == 1 && !io->enabled;
+        p[0] = biquad(&s->f9, NUM9, DEN9, out_mix(s->mix, dry, s->repeat, trailing));
+        p[1] = biquad(&s->f9r, NUM9, DEN9, out_mix(s->mix, dryr, s->repeat, trailing));
         if (io->enabled)
             s->cleared = 0;
     }

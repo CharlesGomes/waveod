@@ -7,6 +7,11 @@
  *
  * Out, on both outputs, through a fixed 2nd-order section: below Mix 0.5, y1 + Mix repeat; from 0.5, repeat / 2 +
  * 2 (1 - Mix) y1 (bypassed with Trail on: repeat / 2 + y1). Glides, Sync and Trail as the Pure's (`dly_pure.c`).
+ *
+ * ProMod: the original takes the left input alone and puts the same result on both outputs. Here each output runs its
+ * own input and output sections, and the echo takes the two inputs' mean, so after the amps of an L/R route each amp's
+ * dry stays on its side and both amps repeat; a mono input sounds the same (the mean of two equal values is that
+ * value).
  */
 #include "dly.h"
 
@@ -45,7 +50,7 @@ struct state {
     int started, cleared;
     struct dly_line line;
     float repeat;
-    struct sos_state in, s6, out;
+    struct sos_state in, s6, out, inr, outr;     /* inr, outr: the right side's */
     struct lp3_state pre, s5;
     struct fos_state lpf[3];
 };
@@ -62,6 +67,16 @@ static float repeat_run(struct state *s, float in)
         y = fos_run_div(&lpf, a0, &s->lpf[i], y);
     y = sos_run(&S6, &s->s6, lp3_run(&S5, &s->s5, y));
     return dly_hold(y, 1.7000000476837158f);
+}
+
+/* the dry and the repeat before the output section */
+static inline float out_mix(float mix, float y1, float wet, int trailing)
+{
+    if (mix < 0.5f)
+        return st_fma(mix, wet, y1);
+    if (trailing)
+        return y1 + wet * 0.5f;
+    return st_fma(y1 + y1, 1.0f - mix, wet * 0.5f);
 }
 
 static int init(void *state, void *buffer, const struct wvfx_env *env, const float *k)
@@ -99,13 +114,15 @@ static void process(void *state, const struct wvfx_io *io)
         s->feedback += df;
         float glided = s->len + dl;
         s->len = k[3] == 1.0f ? target : glided;
-        float y1, wet;
+        float y1, y1r, wet;
         if (io->enabled) {
             y1 = sos_run(&IN, &s->in, p[0]);
-            s->repeat = wet = repeat_run(s, st_fma(s->repeat, s->feedback, y1));
+            y1r = sos_run(&IN, &s->inr, p[1]);
+            s->repeat = wet = repeat_run(s, st_fma(s->repeat, s->feedback, (y1 + y1r) * 0.5f));
             s->cleared = 0;
         } else if (k[4] == 1.0f) {
             y1 = sos_run(&IN, &s->in, p[0]);
+            y1r = sos_run(&IN, &s->inr, p[1]);
             s->repeat = wet = repeat_run(s, s->repeat * s->feedback);
         } else {
             if (k[4] == 0.0f && !s->cleared) {
@@ -116,16 +133,8 @@ static void process(void *state, const struct wvfx_io *io)
             }
             continue;
         }
-        float y;
-        if (s->mix < 0.5f)
-            y = st_fma(s->mix, wet, y1);
-        else if (!io->enabled && (int)k[4] == 1)
-            y = y1 + wet * 0.5f;
-        else
-            y = st_fma(y1 + y1, 1.0f - s->mix, wet * 0.5f);
-        y = sos_run(&OUT, &s->out, y);
-        p[0] = y;
-        p[1] = y;
+        p[0] = sos_run(&OUT, &s->out, out_mix(s->mix, y1, wet, !io->enabled && (int)k[4] == 1));
+        p[1] = sos_run(&OUT, &s->outr, out_mix(s->mix, y1r, wet, !io->enabled && (int)k[4] == 1));
     }
 }
 

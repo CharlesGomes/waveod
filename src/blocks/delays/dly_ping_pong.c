@@ -7,6 +7,10 @@
  * Out, crossed: the left output is the right input mixed with the B repeats, the right output the left input mixed
  * with the A repeats (below Mix 0.5, x + 2 Mix wet; from 0.5, wet + 2 (1 - Mix) x). Glides, Sync and Trail as the
  * Pure's (`dly_pure.c`; bypassed with Trail on, line B takes Feedback x the A repeat alone).
+ *
+ * ProMod: the original feeds line B the left input alone and crosses the dry (the right input on the left output).
+ * Here line B takes the two inputs' mean and each output its own input, so after the amps of an L/R route each amp's
+ * dry stays on its side and both amps bounce; a mono input sounds the same.
  */
 #include "dly.h"
 
@@ -111,7 +115,7 @@ static void process(void *state, const struct wvfx_io *io)
             }
             continue;
         }
-        float in_b = io->enabled ? st_fma(s->a.out, s->feedback, xl) : s->a.out * s->feedback;
+        float in_b = io->enabled ? st_fma(s->a.out, s->feedback, (xl + xr) * 0.5f) : s->a.out * s->feedback;
         dly_write(&s->a.line, dly_clip2(s->b.out));
         dly_write(&s->b.line, dly_clip2(in_b));
         int whole = (int)s->len;
@@ -119,8 +123,8 @@ static void process(void *state, const struct wvfx_io *io)
         float ra = dly_read(&s->a.line, whole, frac), rb = dly_read(&s->b.line, whole, frac);
         s->a.out = sos_run_rcp(&HP, &s->a.hp, sos_run_rcp(&LP, &s->a.lp, ra, rl), rh);
         s->b.out = sos_run_rcp(&HP, &s->b.hp, sos_run_rcp(&LP, &s->b.lp, rb, rl), rh);
-        p[0] = mix_of(s->mix, xr, s->b.out, trailing);
-        p[1] = mix_of(s->mix, xl, s->a.out, trailing);
+        p[0] = mix_of(s->mix, xl, s->b.out, trailing);
+        p[1] = mix_of(s->mix, xr, s->a.out, trailing);
     }
 }
 

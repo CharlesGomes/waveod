@@ -14,6 +14,10 @@
  * Trail on the heads run on silence; with Trail at 0 the lines are cleared once (the filters, the wow and the repeat
  * run on) and the signal passes (the original leaves the last output there for other Trail values: here it passes).
  * The Init reads the tempo: here the first process call does.
+ *
+ * ProMod: the original takes the left input alone and puts the same result on both outputs. Here each output mixes its
+ * own input, and the echo takes the two inputs' mean, so after the amps of an L/R route each amp's dry stays on its
+ * side and both amps repeat; a mono input sounds the same (the mean of two equal values is that value).
  */
 #include "dly.h"
 
@@ -155,6 +159,16 @@ static float tape_run(struct state *s, float x, float len, float mode)
     return s->repeat;
 }
 
+/* the dry and the heads plus repeat */
+static inline float out_mix(float mix, float x, float wet, int trailing)
+{
+    if (mix < 0.5f)
+        return st_fma(wet + wet, mix, x);
+    if (trailing)
+        return wet + x;
+    return st_fma(x + x, 1.0f - mix, wet);
+}
+
 static void clear(struct state *s)
 {
     s->tape.w = s->line.w = 0;
@@ -207,14 +221,14 @@ static void process(void *state, const struct wvfx_io *io)
     float dl = (target - s->len) * 0.0002267600066261366f;
     float *p = io->io;
     for (int i = 0; i < io->frames; i++, p += 2) {
-        float x = p[0];
+        float x = p[0], xr = p[1];
         s->mix += dm;
         s->feedback += df;
         float glided = s->len + dl;
         s->len = k[5] == 1.0f ? target : glided;
         float in;
         if (io->enabled) {
-            in = x * 0.5f;
+            in = ((x + xr) * 0.5f) * 0.5f;
         } else if (k[6] == 1.0f) {
             in = 0.0f;
         } else {
@@ -223,14 +237,10 @@ static void process(void *state, const struct wvfx_io *io)
             continue;
         }
         float r = tape_run(s, in, s->len, mode);
-        float wet = st_fma(r, 0.5f, s->heads), y;
-        if (s->mix < 0.5f)
-            y = st_fma(wet + wet, s->mix, x);
-        else if ((int)k[6] == 1 && !io->enabled)
-            y = wet + x;
-        else
-            y = st_fma(x + x, 1.0f - s->mix, wet);
-        p[0] = p[1] = y;
+        float wet = st_fma(r, 0.5f, s->heads);
+        int trailing = (int)k[6] == 1 && !io->enabled;
+        p[0] = out_mix(s->mix, x, wet, trailing);
+        p[1] = out_mix(s->mix, xr, wet, trailing);
         if (io->enabled)
             s->cleared = 0;
     }
