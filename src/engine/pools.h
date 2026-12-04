@@ -51,5 +51,9 @@ uint8_t *pool_ptr(uint32_t addr, uint32_t len);
 /* What pool_alloc can still give: the bytes between the two sides. */
 uint32_t pool_room(enum pool_id id);
 
+/* The worst fill of the four pools by the side in use (the preset in play, not a ringing tail), 0..100: the RAM
+   meter (the Lab8's "RAM %": the worst of its pools). */
+int pools_fill_percent(void);
+
 /* Whether the side not in use holds something (the previous preset, ringing out). */
 int pool_shared(enum pool_id id);

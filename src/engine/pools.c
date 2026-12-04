@@ -69,6 +69,19 @@ uint32_t pool_room(enum pool_id id)
     return low < high ? high - low : 0;
 }
 
+int pools_fill_percent(void)
+{
+    uint32_t worst = 0;
+    for (int i = 0; i < POOL_COUNT; i++) {
+        const struct pool *p = &pools[i];
+        uint32_t mine = side_in_use ? p->top : p->used;
+        uint32_t pct = p->size ? (uint32_t)((uint64_t)mine * 100u / p->size) : 0;
+        if (pct > worst)
+            worst = pct;
+    }
+    return worst > 100 ? 100 : (int)worst;
+}
+
 int pool_shared(enum pool_id id)
 {
     return (side_in_use ? pools[id].used : pools[id].top) != 0;

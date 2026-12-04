@@ -1,5 +1,6 @@
 #include "ui/widgets/top_bar.h"
 #include "dsp/pitch.h"
+#include "engine/pools.h"
 #include "platform/audio.h"
 #include "ui/footswitch.h"
 #include "ui/i18n.h"
@@ -8,27 +9,30 @@
 #include "platform/sdram.h"
 
 /*
- * One row of buttons a finger's height (36 px drawn, each taking taps over the bar's whole height) and under it a
- * 4 px strip with the meters: IN on the left, OUT in the middle, the DSP load on the right (the MENU screen shows
- * them with names and numbers). Main screens: ≡ (the MENU screen), the footswitch mode (a chooser of the three),
+ * One row of buttons (30 px drawn, each taking taps over the bar's whole height, a finger's) and under it a 12 px
+ * row with the meters, named: IN, OUT, the DSP load and the RAM (the worst fill of the effect pools, as the Lab8's
+ * "RAM %"), these two with their numbers (ProMod). Main screens: ≡ (the MENU screen), the footswitch mode (a chooser of the three),
  * the preset with BPM / VOL inside it, SAVE; the other screens: ‹ and the title.
  */
-#define ROW_H      40               /* the buttons' row; the meters below it */
-#define BTN_H      36
+#define ROW_H      32               /* the buttons' row; the meters below it */
+#define BTN_H      30
 #define BTN_Y      ((ROW_H - BTN_H) / 2)
-#define METER_Y    ROW_H
-#define METER_H    (UI_TOPBAR_H - ROW_H)
+#define METER_ROW  ROW_H            /* the meters' row: names, bars, numbers */
+#define METER_H    4                /* a bar */
+#define METER_Y    (METER_ROW + (UI_TOPBAR_H - METER_ROW - METER_H) / 2)
+#define TEXT_Y     (METER_ROW - 1)
 #define TEMPO_H    (BTN_H - 8)      /* BPM / VOL, inside the preset */
 #define PAD        4
 #define GAP        4
 #define ICON_W     46               /* ≡, the mode, SAVE */
 #define BACK_W     56
 #define SEGS       24
-#define SEG_W      7
-#define IN_X       4
-#define OUT_X      (IN_X + SEGS * (SEG_W + 1) + 6)
-#define DSP_X      (OUT_X + SEGS * (SEG_W + 1) + 6)
-#define DSP_W      (UI_W - 4 - DSP_X)
+#define SEG_W      3
+#define IN_X       20               /* the bars; their names just before them */
+#define OUT_X      152
+#define DSP_X      286
+#define RAM_X      400
+#define LOAD_W     44               /* the DSP and RAM bars, their numbers after them */
 #define FLOOR_DB   48.0f            /* the meter shows -48..0 dBFS, 2 dB per segment */
 #define FALL       0.85f            /* level kept per update (the design's ballistics) */
 #define PEAK_FALL  0.012f           /* peak marker drop per update */
@@ -72,8 +76,9 @@ static struct {
     lv_obj_t *view_hit, *view, *view_list, *view_cards;   /* a screen's two views (CONTROLES: cards / list) */
     void (*view_fn)(void);
     lv_obj_t *seg[2][SEGS];
-    lv_obj_t *dsp_fill;
+    lv_obj_t *dsp_fill, *ram_fill, *dsp_text, *ram_text;
     float level[2], peak[2], dsp;
+    int dsp_shown, ram_shown;
     lv_obj_t *pop, *pop_title, *pop_btn[3], *pop_icon[3], *pop_name[3], *pop_hint[3];
     int pop_sel;
     lv_obj_t *sp, *sp_title, *sp_hint, *sp_item[SP_ITEMS], *sp_num[SCENE_COUNT], *sp_name[SP_ITEMS];
@@ -503,6 +508,40 @@ static lv_obj_t *button(int x, int w, lv_obj_t **hit, gesture_handler fn, int ta
     return b;
 }
 
+static void meter_name(const char *name, int x)
+{
+    lv_obj_t *l = theme_label(s.box, &font_tag_12, C_LABEL, 0);
+    theme_set_text(l, name);
+    lv_obj_set_pos(l, x, TEXT_Y);
+}
+
+/* a DSP / RAM bar at x, its number after it */
+static lv_obj_t *load_bar(int x, lv_obj_t **text)
+{
+    lv_obj_t *track = theme_box(s.box, x, METER_Y, LOAD_W, METER_H, C_LINE);
+    *text = theme_label(s.box, &font_tag_12, C_LABEL, 0);
+    lv_obj_set_pos(*text, x + LOAD_W + 4, TEXT_Y);
+    return theme_box(track, 0, 0, 0, METER_H, C_TUNED);
+}
+
+/* a load in % on its bar and number: amber from 75 %, red from 90 % (the design's) */
+static void load_show(lv_obj_t *fill, lv_obj_t *text, int *shown, int p)
+{
+    p = p < 0 ? 0 : p > 100 ? 100 : p;
+    uint32_t c = p >= 90 ? C_CLIP : p >= 75 ? C_ACCENT : C_TUNED;
+    int w = LOAD_W * p / 100;
+    if (lv_obj_get_width(fill) != w)
+        lv_obj_set_width(fill, w);
+    theme_set_bg(fill, c);
+    if (p != *shown) {
+        char t[8];
+        lv_snprintf(t, sizeof t, "%d%%", p);
+        theme_set_text(text, t);
+        theme_set_color(text, p >= 75 ? c : C_LABEL);
+        *shown = p;
+    }
+}
+
 static void meter_create(int m, int x)
 {
     for (int i = 0; i < SEGS; i++)
@@ -538,11 +577,16 @@ void top_bar_init(void)
 {
     s.box = theme_box(lv_layer_top(), 0, 0, UI_W, UI_TOPBAR_H, C_BG);
 
-    /* meters: IN, OUT and the DSP load along the bottom */
+    /* meters along the bottom: IN, OUT, DSP and RAM, named, the last two with their numbers */
+    meter_name("IN", 4);
     meter_create(0, IN_X);
+    meter_name("OUT", OUT_X - 28);
     meter_create(1, OUT_X);
-    lv_obj_t *track = theme_box(s.box, DSP_X, METER_Y, DSP_W, METER_H, C_LINE);
-    s.dsp_fill = theme_box(track, 0, 0, 0, METER_H, C_TUNED);
+    meter_name("DSP", DSP_X - 28);
+    s.dsp_fill = load_bar(DSP_X, &s.dsp_text);
+    meter_name("RAM", RAM_X - 30);
+    s.ram_fill = load_bar(RAM_X, &s.ram_text);
+    s.dsp_shown = s.ram_shown = -1;
 
     /* main screens: ≡, the mode, the preset, the scene, SAVE */
     int x = PAD;
@@ -749,15 +793,9 @@ void top_bar_meters(float in, float out, float block_ms)
         }
     }
 
-    /* DSP: amber from 75 %, red from 90 % (the design's) */
     float pct = (float)top_bar_dsp_percent(block_ms);
     float fall = s.dsp * DSP_FALL;
     s.dsp = pct > fall ? pct : fall;
-    int p = (int)(s.dsp + 0.5f);
-    p = p > 100 ? 100 : p;
-    uint32_t c = p >= 90 ? C_CLIP : p >= 75 ? C_ACCENT : C_TUNED;
-    int w = DSP_W * p / 100;
-    if (lv_obj_get_width(s.dsp_fill) != w)
-        lv_obj_set_width(s.dsp_fill, w);
-    theme_set_bg(s.dsp_fill, c);
+    load_show(s.dsp_fill, s.dsp_text, &s.dsp_shown, (int)(s.dsp + 0.5f));
+    load_show(s.ram_fill, s.ram_text, &s.ram_shown, pools_fill_percent());
 }
