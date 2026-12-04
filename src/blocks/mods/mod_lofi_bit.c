@@ -3,6 +3,10 @@
  * output bit for bit (tools/check_stock.py; docs/stock_port.md). The left input, the result on both outputs. Single
  * precision except the knob mappings and the rounding.
  *
+ * ProMod: the original crushes the left input alone and puts it on both outputs. Here each output holds, crushes and
+ * filters its own input (the same sample clock), so after the amps of an L/R route each amp stays on its side; a mono
+ * input sounds the same.
+ *
  * The wet path: a sample-and-hold every trunc(2 + 254 s) samples (s = 0.9 pow3(Krush); the held value interpolated
  * by the overshoot), quantized to 2^n - 1 levels each side (n = round(1 + 15 (1 - 0.8 Bit))), a bilinear 2nd-order
  * low pass (Hi Cut) and high pass (Lo Cut). Out: below Mix 0.5, x + 2 Mix wet; from 0.5, wet + 2 (1 - Mix) x. Mix
@@ -21,9 +25,9 @@ static const struct wvfx_param params[] = {
 
 struct state {
     float mix, hicut, locut;            /* Mix glided; the filters' knobs as last set */
-    float increment, hold;
+    float increment, hold, holdr;       /* holdr: the right output's */
     struct sos lp, hp;
-    struct sos_state lps, hps;
+    struct sos_state lps, hps, lpsr, hpsr;
 };
 
 static void lowpass_set(struct sos *c, float w)
@@ -44,6 +48,13 @@ static inline float lp_run(const struct sos *c, struct sos_state *s, float x)
     float n = st_fma(x, c->b0, st_fma(c->b2, s->x2, c->b1 * s->x1));
     float d = st_fma(c->a2, s->y2, c->a1 * s->y1);
     return sos_out(s, x, (n - d) / c->a0);
+}
+
+/* the held sample to q levels */
+static inline float crush(float hold, float q)
+{
+    float v = (float)(uint32_t)(int32_t)((double)(st_abs(hold) * q) + 0.5);
+    return (hold >= 0.0f ? v : -v) / q;
 }
 
 static float krush_of(float k)
@@ -81,7 +92,7 @@ static void process(void *state, const struct wvfx_io *io)
     float *p = io->io;
     for (int i = 0; i < io->frames; i++, p += 2) {
         s->mix += dm;
-        float x = p[0];
+        float x = p[0], xr = p[1];
         if (s->hicut != hicut) {
             s->hicut = hicut;
             lowpass_set(&s->lp, st_fma(hicut, 0.6411413550376892f, 0.07123792916536331f));
@@ -93,17 +104,16 @@ static void process(void *state, const struct wvfx_io *io)
         float over = s->increment - __builtin_truncf(st_fma(krush, 254.0f, 2.0f));          /* VRINTZ */
         if (over >= 0.0f) {
             s->hold = st_fma(s->hold - x, over, x);
+            s->holdr = st_fma(s->holdr - xr, over, xr);
             s->increment = over;
         }
         s->increment += 1.0f;
         int n = (int)((double)st_fma(bit, 15.0f, 1.0f) + 0.5);
         float q = __builtin_truncf((float)(1 << n) + -1.0f);
-        float v = (float)(uint32_t)(int32_t)((double)(st_abs(s->hold) * q) + 0.5);
-        float wet = (s->hold >= 0.0f ? v : -v) / q;
-        wet = sos_run_div(&s->hp, &s->hps, lp_run(&s->lp, &s->lps, wet));
-        float y = s->mix < 0.5f ? st_fma(wet + wet, s->mix, x) : st_fma(x + x, 1.0f - s->mix, wet);
-        p[0] = y;
-        p[1] = y;
+        float wet = sos_run_div(&s->hp, &s->hps, lp_run(&s->lp, &s->lps, crush(s->hold, q)));
+        float wetr = sos_run_div(&s->hp, &s->hpsr, lp_run(&s->lp, &s->lpsr, crush(s->holdr, q)));
+        p[0] = s->mix < 0.5f ? st_fma(wet + wet, s->mix, x) : st_fma(x + x, 1.0f - s->mix, wet);
+        p[1] = s->mix < 0.5f ? st_fma(wetr + wetr, s->mix, xr) : st_fma(xr + xr, 1.0f - s->mix, wetr);
     }
 }
 

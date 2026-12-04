@@ -8,4 +8,4 @@
 
 #define BRAND_NAME      "ProMod"
 #define BRAND_UPPER     "PROMOD"         /* where the screens write values in upper case */
-#define BRAND_VERSION   "1.7.0"
+#define BRAND_VERSION   "1.8.0"

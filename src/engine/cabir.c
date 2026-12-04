@@ -73,6 +73,8 @@ static void partition(struct cabir *c, int block)
     c->pending = c->fading = 0;
     memset(c->in, 0, sizeof c->in);
     memset(c->x, 0, sizeof c->x);
+    memset(c->inr, 0, sizeof c->inr);
+    memset(c->xr, 0, sizeof c->xr);
     spectra(c->irf, block, c->h[c->cur]);
 }
 
@@ -127,6 +129,9 @@ void cabir_init(struct cabir *c, const float *knobs, const int32_t *ir, int bloc
 {
     memset(c->lo_s, 0, sizeof c->lo_s);
     memset(c->hi_s, 0, sizeof c->hi_s);
+    memset(c->lo_sr, 0, sizeof c->lo_sr);
+    memset(c->hi_sr, 0, sizeof c->hi_sr);
+    c->split = 0;
     c->ir = ir;
     c->cur = 0;
     c->gain = knobs[CABIR_KNOB_VOLUME] * VOL_SCALE;
@@ -188,15 +193,15 @@ static inline float biquad(const float *k, float *s, float x)
     return y;
 }
 
-/* the newest `block` output samples of the convolution with the spectra `h` */
-static void convolve(const struct cabir *c, const float *h, float *out)
+/* the newest `block` output samples of the convolution of the input spectra `xs` with the spectra `h` */
+static void convolve(const struct cabir *c, const float *xs, const float *h, float *out)
 {
     int b = c->block, bins = b + 1, P = c->parts;
     float y[2 * (CABIR_BLOCK + 1)], frame[2 * CABIR_BLOCK];
     memset(y, 0, sizeof(float) * (size_t)(2 * bins));
     int slot = c->head;
     for (int p = 0; p < P; p++) {               /* Y = sum over p of X[n - p] H[p] */
-        const float *x = c->x + slot * bins * 2, *hp = h + p * bins * 2;
+        const float *x = xs + slot * bins * 2, *hp = h + p * bins * 2;
         for (int k = 0; k < bins; k++) {
             float xr = x[2 * k], xi = x[2 * k + 1], hr = hp[2 * k], hi = hp[2 * k + 1];
             y[2 * k] += xr * hr - xi * hi;
@@ -206,6 +211,36 @@ static void convolve(const struct cabir *c, const float *h, float *out)
     }
     rfft_inverse(fft_for(b), y, frame);
     memcpy(out, frame + b, sizeof(float) * (size_t)b);
+}
+
+/* one side's block: its input (every other float of io) through the IR, the level, the limit and the cuts, back
+   in its place */
+static void side(const struct cabir *c, float *io, int b, float *in, float *xs, float *lo_s, float *hi_s)
+{
+    int bins = b + 1;
+    float y[CABIR_BLOCK];
+    memmove(in, in + b, sizeof(float) * (size_t)b);
+    for (int i = 0; i < b; i++)
+        in[b + i] = io[2 * i];
+    rfft_forward(fft_for(b), in, xs + c->head * bins * 2);
+    convolve(c, xs, c->h[c->cur], y);
+    if (c->fading) {
+        float old[CABIR_BLOCK];
+        convolve(c, xs, c->h[!c->cur], old);
+        for (int i = 0; i < b; i++) {
+            float t = (float)(i + 1) / (float)b;
+            y[i] = old[i] + (y[i] - old[i]) * t;
+        }
+    }
+
+    /* level, the limit, then the high cut and the low cut (that order matters when a cut moves) */
+    for (int i = 0; i < b; i++) {
+        float v = y[i] * LEVEL * c->gain;
+        v = v < -CLIP ? -CLIP : v > CLIP ? CLIP : v;
+        v = biquad(c->hi, hi_s, v);
+        v = biquad(c->lo, lo_s, v);
+        io[2 * i] = v;
+    }
 }
 
 void cabir_process(struct cabir *c, float *io, int frames, const float *knobs, int enabled)
@@ -229,30 +264,23 @@ void cabir_process(struct cabir *c, float *io, int frames, const float *knobs, i
     c->seen_high = hi;
     level_step(c, knobs[CABIR_KNOB_VOLUME]);
 
-    int b = frames, bins = b + 1;
-    float y[CABIR_BLOCK];
-    memmove(c->in, c->in + b, sizeof(float) * (size_t)b);
-    for (int i = 0; i < b; i++)
-        c->in[b + i] = io[2 * i];
-    c->head = c->head + 1 == c->parts ? 0 : c->head + 1;
-    rfft_forward(fft_for(b), c->in, c->x + c->head * bins * 2);
-    convolve(c, c->h[c->cur], y);
-    if (c->fading) {
-        float old[CABIR_BLOCK];
-        convolve(c, c->h[!c->cur], old);
-        for (int i = 0; i < b; i++) {
-            float t = (float)(i + 1) / (float)b;
-            y[i] = old[i] + (y[i] - old[i]) * t;
+    int b = frames;
+    if (!c->split) {
+        for (int i = 0; i < b && !c->split; i++)
+            c->split = io[2 * i] != io[2 * i + 1];
+        if (c->split) {                         /* the right side goes on from where the one path was */
+            memcpy(c->inr, c->in, sizeof c->in);
+            memcpy(c->xr, c->x, sizeof c->x);
+            memcpy(c->lo_sr, c->lo_s, sizeof c->lo_s);
+            memcpy(c->hi_sr, c->hi_s, sizeof c->hi_s);
         }
-        c->fading = 0;
     }
-
-    /* level, the limit, then the high cut and the low cut (that order matters when a cut moves) */
-    for (int i = 0; i < b; i++) {
-        float v = y[i] * LEVEL * c->gain;
-        v = v < -CLIP ? -CLIP : v > CLIP ? CLIP : v;
-        v = biquad(c->hi, c->hi_s, v);
-        v = biquad(c->lo, c->lo_s, v);
-        io[2 * i] = io[2 * i + 1] = v;
-    }
+    c->head = c->head + 1 == c->parts ? 0 : c->head + 1;
+    side(c, io, b, c->in, c->x, c->lo_s, c->hi_s);
+    if (c->split)
+        side(c, io + 1, b, c->inr, c->xr, c->lo_sr, c->hi_sr);
+    else
+        for (int i = 0; i < b; i++)
+            io[2 * i + 1] = io[2 * i];
+    c->fading = 0;
 }

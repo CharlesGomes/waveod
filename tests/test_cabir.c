@@ -56,7 +56,7 @@ static void run_blocks(int block, const int32_t *ir, const float *knobs, const f
     for (int b = 0; b < n; b += block) {
         for (int i = 0; i < block; i++) {
             io[2 * i] = x[b + i];
-            io[2 * i + 1] = 0.5f;                   /* the right input is not used */
+            io[2 * i + 1] = x[b + i];               /* mono: one path, its result on both outputs */
         }
         cabir_process(&cab, io, block, knobs, 1);
         for (int i = 0; i < block; i++) {
@@ -264,6 +264,25 @@ void test_cabir(void)
         }
         double db = 10.0 * log10(sig / (err > 0 ? err : 1e-300));
         CHECK(both && db > 100.0, "block %d: %.1f dB under the signal, L = R %d", blocks[s], db, both);
+    }
+
+    /* ProMod: two different inputs (the dual amp's L / R): each output is its input alone through the cab */
+    {
+        static float x2[N], yl[N], yr[N], y2[N];
+        for (int i = 0; i < N; i++)
+            x2[i] = 0.2f * rnd();
+        run_blocks(64, ir, knobs, x, y, N);
+        run_blocks(64, ir, knobs, x2, y2, N);
+        cabir_init(&cab, knobs, ir, 64);
+        static float io[2 * 64];
+        for (int b = 0; b < N; b += 64) {
+            for (int i = 0; i < 64; i++)
+                io[2 * i] = x[b + i], io[2 * i + 1] = x2[b + i];
+            cabir_process(&cab, io, 64, knobs, 1);
+            for (int i = 0; i < 64; i++)
+                yl[b + i] = io[2 * i], yr[b + i] = io[2 * i + 1];
+        }
+        CHECK(!memcmp(yl, y, sizeof yl) && !memcmp(yr, y2, sizeof yr), "L / R: each side as its input alone");
     }
 
     test_mic(ir);

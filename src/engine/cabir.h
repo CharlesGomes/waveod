@@ -16,6 +16,9 @@
  * And a virtual mic (engine/cabmic.h, knobs 8-11): the IR is recomputed in the main loop (cabir_poll) into the
  * spare set of spectra, which the interrupt crossfades to over one block. At its neutral settings (0, as older
  * presets have) the IR is the flash data as it is.
+ *
+ * ProMod: from the first block whose two inputs differ (the dual amp's L / R) the right input gets its own history,
+ * convolution and filters and gives the right output; until then the left one's result goes on both, as the original.
  */
 #pragma once
 
@@ -47,6 +50,10 @@ struct cabir {
     float irf[CABIR_LEN];                       /* the IR in use (x 2^-23, through the mic) */
     float h[2][CABIR_SPEC];                     /* IR spectra, partition p at p x (block + 1) x 2 */
     float x[CABIR_SPEC];                        /* input spectra, a ring of `parts` */
+    int split;                                  /* the right input runs on its own (the fields below) */
+    float lo_sr[4], hi_sr[4];
+    float inr[2 * CABIR_BLOCK];
+    float xr[CABIR_SPEC];
 };
 
 /* Cab and User IR blocks on this engine (1, the default) or on the original's module (0), from the next
@@ -61,6 +68,7 @@ void cabir_init(struct cabir *c, const float *knobs, const int32_t *ir, int bloc
    the last change is still being taken). */
 int cabir_poll(struct cabir *c, const float *knobs);
 
-/* One block in place (interleaved stereo io): the left input through the IR, on both outputs. A block size
+/* One block in place (interleaved stereo io): the left input through the IR, on both outputs (each input through
+   it on its own output once they differ). A block size
    other than the partitions' rebuilds them (the history is lost). Nothing happens when !enabled. */
 void cabir_process(struct cabir *c, float *io, int frames, const float *knobs, int enabled);
