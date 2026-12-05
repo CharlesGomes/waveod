@@ -1,6 +1,7 @@
 /* Footswitch links: the conversion of the original's functions, the format, and keys at work (model/control.c, with
    the engine stubbed in test_scenes.c). */
 #include "fw/wv_preset.h"
+#include "model/assign.h"
 #include "model/control.h"
 #include "model/expression.h"
 #include <math.h>
@@ -854,6 +855,44 @@ static void test_global_remove(void)
     CHECK(presets_store_global_controls(&back) == 0, "factory table stored back");
 }
 
+/* the stomp card of a key running CTRL 5 / 6: its name, and its mask's blocks with their state */
+static void test_ctrl56_card(void)
+{
+    static struct rig r;
+    static struct assign a;
+    memset(&r, 0, sizeof r);
+    rig_init(&r, RIG_AVOID_NONE);
+    rig_load(&r, 0);
+    int s0 = -1, s1 = -1;
+    for (int i = 0; i < PRESET_SLOTS; i++)
+        if (rig_slot_used(&r, i)) {
+            if (s0 < 0)
+                s0 = i;
+            else if (s1 < 0)
+                s1 = i;
+        }
+    CHECK(s0 >= 0 && s1 >= 0, "two blocks (%d %d)", s0, s1);
+    CHECK(strcmp(assign_fn_name(FSF_CTRL5), "CTRL 5") == 0 && strcmp(assign_fn_name(FSF_CTRL6), "CTRL 6") == 0,
+          "CTRL 5 / 6 have names");
+    struct preset_controls *c = &r.preset.controls;
+    c->count = 0;
+    struct control e = { .key = CK_BANK_DOWN, .modes = CM_STOMP, .when = CW_PRESS, .action = CA_FN, .slot = -1,
+                         .arg = FSF_CTRL5 };
+    preset_control_add(c, &e);
+    r.preset.ctrl56[0] = (uint16_t)(1u << s0 | 1u << s1);
+    rig_set_on(&r, s0, 0);
+    rig_set_on(&r, s1, 0);
+    assign_build(&r, &a);
+    const struct stomp_key *k = &a.stomp[CK_BANK_DOWN];
+    CHECK(k->fn == FSF_CTRL5 && k->slot == s0 && k->members == 2 && k->state == 0, "E: CTRL 5, two blocks, off");
+    rig_set_on(&r, s1, 1);
+    assign_build(&r, &a);
+    CHECK(a.stomp[CK_BANK_DOWN].state == 1, "lit while one block of the mask is on");
+    r.preset.ctrl56[0] = 0;
+    assign_build(&r, &a);
+    CHECK(a.stomp[CK_BANK_DOWN].slot == -1 && a.stomp[CK_BANK_DOWN].state == -1, "an empty mask: just its name");
+}
+
 void test_controls(void)
 {
     test_legacy();
@@ -866,4 +905,5 @@ void test_controls(void)
     test_global();
     test_alt();
     test_global_remove();
+    test_ctrl56_card();
 }

@@ -141,7 +141,9 @@ static void refresh(struct ui_ctx *ui)
         } else {
             lv_snprintf(name, sizeof name, "%s", assign_fn_name(k->fn));
         }
-        if (used)
+        if (used && (k->fn == FSF_CTRL5 || k->fn == FSF_CTRL6))     /* the fork's: the blocks of its mask */
+            lv_snprintf(tag, sizeof tag, "%s", assign_fn_name(k->fn));
+        else if (used)
             lv_snprintf(tag, sizeof tag, "%s", ui_slot_tag(ui, slot));
         else if (k->scene != -1)
             lv_snprintf(tag, sizeof tag, "%s", T(MSG_STOMP_SCENE_TAG));

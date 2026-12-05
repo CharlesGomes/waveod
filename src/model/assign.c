@@ -30,6 +30,22 @@ void assign_build(const struct rig *r, struct assign *a)
         k->param = (int8_t)(!blk && prm ? knob_k(r, prm->slot, prm->arg) : -1);
         k->members = (uint8_t)(control_count(r, i, CM_STOMP, 0, CA_BLOCK) + control_count(r, i, CM_STOMP, 0, CA_PARAM));
         k->state = (int8_t)control_state(r, i, CM_STOMP, 0);
+        if (k->slot < 0 && (k->fn == FSF_CTRL5 || k->fn == FSF_CTRL6)) {  /* the fork's: its mask's blocks, lit
+                                                                           while one is on (like our Lab8's LED) */
+            uint16_t mask = p->ctrl56[k->fn - FSF_CTRL5];
+            int n = 0, on = 0;
+            for (int s = 0; s < PRESET_SLOTS; s++)
+                if (mask >> s & 1 && rig_slot_used(r, s)) {
+                    if (k->slot < 0)
+                        k->slot = (int8_t)s;
+                    on |= p->slot[s].on != 0;
+                    n++;
+                }
+            if (n) {
+                k->members = (uint8_t)n;
+                k->state = (int8_t)on;
+            }
+        }
     }
     for (int i = 0; i < QUICK_COUNT; i++) {
         struct quick_knob *q = &a->quick[i];
@@ -63,6 +79,8 @@ const char *assign_fn_name(int fn)
         return ctrl[fn - FSF_CTRL1];
     if (fn >= FSF_PRESET_A && fn <= FSF_PRESET_D)
         return preset[fn - FSF_PRESET_A];
+    if (fn == FSF_CTRL5 || fn == FSF_CTRL6)         /* the fork's: no name in the shared catalog */
+        return fn == FSF_CTRL5 ? "CTRL 5" : "CTRL 6";
     if (fn >= FSF_SLOT1 && fn <= FSF_SLOT12)
         return T(MSG_SHARED_FN_BLOCK);
     if (fn > 0 && fn < (int)(sizeof names / sizeof names[0]) && names[fn])

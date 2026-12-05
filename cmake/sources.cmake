@@ -196,7 +196,7 @@ set(WAVEOD_TESTED_SOURCES
     blocks/reverb.c blocks/plate.c blocks/spring.c blocks/synth.c engine/cabmic.c engine/cabmic_tables.c dsp/rfft.c dsp/spectrum.c
     engine/scope.c engine/drums.c model/drum_names.c model/drum_user.c engine/pools.c engine/chain_tail.c
     engine/module_loader.c engine/overload.c model/param_format.c model/param_format_table.c model/route.c model/rig.c
-    model/control.c model/modulation.c engine/modulators.c model/expression.c model/hammy.c fw/preset_controls.c host/host_flash.c
+    model/control.c model/assign.c model/modulation.c engine/modulators.c model/expression.c model/hammy.c fw/preset_controls.c host/host_flash.c
     editor/lzo.c fw/ir_fs.c midi/midi.c ui/i18n.c ui/i18n_msgs.c
 )
 
