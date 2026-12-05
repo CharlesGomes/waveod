@@ -171,6 +171,21 @@ static struct want link_want(const struct ui_ctx *ui, int k, int *is_tap)
     }
     if (l->action == CA_MIDI)                   /* a program change: nothing to show */
         return w;
+    if (l->arg == FSF_CTRL5 || l->arg == FSF_CTRL6) {   /* the fork's: lit while a block of its mask is on, like
+                                                           our Lab8 (its own colour, else the first block's) */
+        uint16_t mask = r->preset.ctrl56[l->arg - FSF_CTRL5];
+        int first = -1, on = 0;
+        for (int s = 0; s < PRESET_SLOTS; s++)
+            if (mask >> s & 1 && rig_slot_used(r, s)) {
+                if (first < 0)
+                    first = s;
+                on |= r->preset.slot[s].on != 0;
+            }
+        int menu = first >= 0 ? r->preset.slot[first].menu : -1;
+        int own = control_table(r, k, mode, 0)->colour[k];
+        w.colour = !on ? LED_OFF : own ? (uint8_t)own : menu >= 0 && menu < 16 ? category_colour[menu] : LED_WHITE;
+        return w;
+    }
     return key_want(ui, l->arg, is_tap);
 }
 
